@@ -1,0 +1,1225 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>通用无边框极细线实时看板 — 交互设计稿</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    /* 仅作用于平板视口内部的应用主题变量，不覆盖宿主 :root */
+    .app-theme-oled {
+      --m-grid-line: #27272A;
+      --m-row-line: #18181B;
+      --m-tile-bg: #09090B;
+      --m-tile-hover: #111115;
+      --m-tile-active: #16161D;
+      --m-text-1: #F4F4F5;
+      --m-text-2: #A1A1AA;
+      --m-text-3: #52525B;
+      --m-cyan: #06B6D4;
+      --m-emerald: #10B981;
+      --m-amber: #F59E0B;
+      --m-red: #EF4444;
+      --m-rose: #E11D48;
+      --m-drawer-bg: rgba(9, 9, 11, 0.96);
+      --m-pulse: rgba(39, 39, 42, 0.65);
+      --m-crit-bg: rgba(239, 68, 68, 0.07);
+      --m-warn-bg: rgba(245, 158, 11, 0.06);
+    }
+    .app-theme-eink {
+      --m-grid-line: #D4D4D8;
+      --m-row-line: #E4E4E7;
+      --m-tile-bg: #FAFAFA;
+      --m-tile-hover: #F4F4F5;
+      --m-tile-active: #ECECEF;
+      --m-text-1: #09090B;
+      --m-text-2: #52525B;
+      --m-text-3: #A1A1AA;
+      --m-cyan: #0284C7;
+      --m-emerald: #059669;
+      --m-amber: #D97706;
+      --m-red: #DC2626;
+      --m-rose: #BE123C;
+      --m-drawer-bg: rgba(250, 250, 250, 0.97);
+      --m-pulse: rgba(212, 212, 216, 0.65);
+      --m-crit-bg: rgba(220, 38, 38, 0.06);
+      --m-warn-bg: rgba(217, 119, 6, 0.06);
+    }
+
+    #device-screen, #device-screen * {
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      box-sizing: border-box;
+    }
+
+    .mono-num {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .matrix-grid {
+      background-color: var(--m-grid-line);
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      grid-template-rows: repeat(8, minmax(0, 1fr));
+      gap: 1px;
+    }
+
+    .m-tile {
+      background-color: var(--m-tile-bg);
+      color: var(--m-text-1);
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: background-color 0.18s ease;
+    }
+    .m-tile:hover {
+      background-color: var(--m-tile-hover);
+    }
+    .m-tile.alert-warning {
+      outline: 1px solid var(--m-amber);
+      outline-offset: -1px;
+    }
+    .m-tile.alert-critical {
+      outline: 1px solid var(--m-red);
+      outline-offset: -1px;
+      background-color: var(--m-crit-bg);
+    }
+
+    @keyframes mPulse {
+      0% { background-color: var(--m-pulse); }
+      100% { background-color: var(--m-tile-bg); }
+    }
+    .m-pulse {
+      animation: mPulse 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    .tile-action-hint {
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+    .m-tile:hover .tile-action-hint {
+      opacity: 1;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-4 min-h-screen flex flex-col gap-3">
+
+  <!-- 顶部设计稿外框控制条（属于设计原型外部评审工具，不属于 App 界面） -->
+  <header class="bg-[var(--card)] border border-[var(--border)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-3">
+      <span class="px-2 py-0.5 text-xs font-mono font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]">DESIGN PROTOTYPE</span>
+      <div>
+        <div class="text-sm font-semibold">无边框平铺极细线实时看板 APK — 交互设计稿</div>
+        <div class="text-xs text-[var(--muted-foreground)]">
+          默认零假数据启动态（仅真实时钟、真实设备信息、操作指南与待机槽位）；点击任意块体验自定义展开，点右上「打开管理页」体验 Widget 替换与功能开关
+        </div>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2 text-xs">
+      <button id="ext-open-mgr" type="button" class="px-2.5 py-1.5 border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] cursor-pointer font-medium">
+        打开 Widget 与功能管理页 [?]
+      </button>
+      <button id="ext-toggle-theme" type="button" class="px-2.5 py-1.5 border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] cursor-pointer font-mono">
+        主题: OLED 深邃黑
+      </button>
+      <span class="h-4 w-[1px] bg-[var(--border)]"></span>
+      <button id="ext-push-sample" type="button" class="px-2.5 py-1.5 border border-[var(--primary)] text-[var(--primary)] bg-transparent hover:bg-[var(--content)] cursor-pointer font-mono" title="模拟外部电脑脚本向平板局域网端口发送真实 JSON 载荷">
+        ↗ 外部脚本推包联调
+      </button>
+      <button id="ext-reset-standby" type="button" class="px-2.5 py-1.5 border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer font-mono">
+        恢复零数据待机态
+      </button>
+    </div>
+  </header>
+
+  <!-- 主视口：16:10 横屏平板无边框大屏容器 -->
+  <div class="flex-1 flex flex-col items-center justify-center">
+    <div class="w-full max-w-[1280px] border border-[var(--border)] bg-[var(--card)] p-2 flex flex-col gap-1.5">
+      <div class="flex items-center justify-between px-1 text-xs text-[var(--muted-foreground)] font-mono">
+        <span>TABLET LANDSCAPE VIEWPORT · 12×8 HAIRLINE MATRIX · 0px RADIUS · 0px OUTER MARGIN</span>
+        <span id="viewport-status">STATE: FIRST-LAUNCH STANDBY (NO MOCK DATA)</span>
+      </div>
+
+      <!-- 真正模拟的 App 全屏画面 -->
+      <div id="device-screen" class="app-theme-oled relative w-full aspect-[16/10] min-h-[540px] overflow-hidden select-none">
+        <!-- 12×8 主平铺网格 -->
+        <main id="matrix-grid" class="matrix-grid w-full h-full"></main>
+
+        <!-- 自定义块展开层（Expandable Host） -->
+        <div id="expand-overlay" class="hidden absolute inset-0 z-30 flex items-center justify-center p-6" style="background-color: rgba(0, 0, 0, 0.72);">
+          <div id="expand-panel" class="w-full h-full flex flex-col border" style="background-color: var(--m-tile-bg); border-color: var(--m-cyan); color: var(--m-text-1);">
+            <!-- 动态填充展开内容 -->
+          </div>
+        </div>
+
+        <!-- 隐式「Widget 与功能管理页」抽屉/面板 -->
+        <aside id="manager-drawer" class="hidden absolute inset-y-0 right-0 w-[68%] max-w-[780px] z-40 border-l flex flex-col" style="background-color: var(--m-drawer-bg); border-color: var(--m-grid-line); color: var(--m-text-1);">
+          <!-- 管理页顶栏 -->
+          <div class="flex items-center justify-between px-4 py-3 border-b" style="border-color: var(--m-grid-line);">
+            <div>
+              <div class="text-xs font-bold tracking-widest uppercase mono-num">WIDGET &amp; FEATURE MANAGER // 瓦片与功能管理页</div>
+              <div class="text-xs mono-num mt-0.5" style="color: var(--m-text-3);">替换任意槽位瓦片 · 开关自定义软件功能 · 导入/热更新场景配置</div>
+            </div>
+            <button id="mgr-close" type="button" class="px-2.5 py-1 text-xs mono-num border cursor-pointer" style="border-color: var(--m-grid-line); color: var(--m-text-2);">
+              ESC 关闭
+            </button>
+          </div>
+
+          <!-- 三大板块 Tab -->
+          <div class="flex border-b text-xs mono-num" style="border-color: var(--m-grid-line);">
+            <button data-mgr-tab="widgets" class="mgr-tab flex-1 py-2.5 border-r cursor-pointer font-semibold" style="border-color: var(--m-grid-line);">
+              1. 瓦片管理 (WIDGETS)
+            </button>
+            <button data-mgr-tab="features" class="mgr-tab flex-1 py-2.5 border-r cursor-pointer font-semibold" style="border-color: var(--m-grid-line);">
+              2. 软件功能模块 (FEATURES)
+            </button>
+            <button data-mgr-tab="scene" class="mgr-tab flex-1 py-2.5 cursor-pointer font-semibold">
+              3. 场景配置 (SCENE JSON)
+            </button>
+          </div>
+
+          <!-- 管理页内容区 -->
+          <div id="mgr-body" class="flex-1 overflow-y-auto no-scrollbar p-4"></div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <!-- 底部说明栏 -->
+  <footer class="bg-[var(--card)] border border-[var(--border)] px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
+    <span>提示：点击主画面任意瓦片可预览其「自定义展开态」；点击右下角 <code class="font-mono text-[var(--foreground)]">SYS [?]</code> 或按 <code class="font-mono text-[var(--foreground)]">?</code> 键可呼出 Widget 与功能管理页。</span>
+    <span class="font-mono">EXTENSIBLE HOST · FLUTTER TARGET</span>
+  </footer>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* ======================================================================
+         1. 已注册的通用瓦片目录 (Tile Registry)
+         ====================================================================== */
+      const TILE_CATALOG = {
+        clock: {
+          type: 'clock',
+          name: '实时时钟与锚点',
+          category: '本机真实源',
+          needsSource: false,
+          expandLabel: '大屏时钟 + 局域网端点',
+          desc: '读取设备真实系统时钟、日期/周数及本地局域网推送服务监听状态。'
+        },
+        device_info: {
+          type: 'device_info',
+          name: '当前设备信息',
+          category: '本机真实源',
+          needsSource: false,
+          expandLabel: '完整硬件与网络诊断',
+          desc: '实时读取分辨率、DPR、在线状态、平台与常驻保护开关等真实设备信息。'
+        },
+        guide: {
+          type: 'guide',
+          name: '操作指南',
+          category: '内置指南',
+          needsSource: false,
+          expandLabel: '完整接口与二次开发速查',
+          desc: '手势说明、Widget 替换指引与局域网 HTTP 推送接口示例；熟悉后可随时替换为业务块。'
+        },
+        focus: {
+          type: 'focus',
+          name: '焦点摘要块',
+          category: '通用展示',
+          needsSource: true,
+          expandLabel: '焦点详情与动作面板',
+          desc: '适合展示当前核心任务、正在执行的 Agent Step 或重要通告，带底部 2px 进度条。'
+        },
+        metric: {
+          type: 'metric',
+          name: '关键指标与进度',
+          category: '通用展示',
+          needsSource: true,
+          expandLabel: '指标明细与阈值规则',
+          desc: '大字号核心数值、比例分子分母、完成率百分比与极细进度条。'
+        },
+        status_grid: {
+          type: 'status_grid',
+          name: '多节点状态灯阵',
+          category: '通用展示',
+          needsSource: true,
+          expandLabel: '节点健康清单视图',
+          desc: '内部 2×2（可配 N×M）极细线子网格，展示多服务、多设备或多 Agent 实时状态。'
+        },
+        sparkline: {
+          type: 'sparkline',
+          name: '实时趋势微图',
+          category: '数据展示',
+          needsSource: true,
+          expandLabel: '高精度曲线与极值统计',
+          desc: '实时数值 + 增量变化 + 底部贴边折线面积图，适合负载、延迟、Token 速率等。'
+        },
+        event_stream: {
+          type: 'event_stream',
+          name: '实时事件/日志流',
+          category: '通用展示',
+          needsSource: true,
+          expandLabel: '可筛选完整日志控制台',
+          desc: '底部无缝推入带时间戳和语义标签的实时事件流，适合 Agent 输出或系统总线日志。'
+        },
+        semantic_list: {
+          type: 'semantic_list',
+          name: '语义列表/队列',
+          category: '通用展示',
+          needsSource: true,
+          expandLabel: '完整队列与快捷操作视图',
+          desc: '左侧 2px 语义色条 + 等宽编号 + 标题 + 状态徽标，可演进为任务队列或 Agent 待审批列表。'
+        },
+        kv_card: {
+          type: 'kv_card',
+          name: '通用键值/原始块',
+          category: '通用兜底',
+          needsSource: true,
+          expandLabel: '结构化 JSON 查看器',
+          desc: '万用兜底瓦片，自动将推送的任意键值对渲染为高密度等宽表格。'
+        }
+      };
+
+      /* ======================================================================
+         2. 应用全局状态（默认零假数据！）
+         ====================================================================== */
+      const state = {
+        features: {
+          theme: 'oled',            // 'oled' | 'eink'
+          immersiveFullscreen: true,
+          wakelock: true,
+          oledPixelShift: false,
+          lanPushServer: true,
+          lanPushPort: 8765,
+          lanPushAuthToken: true,
+          alertBorderEnabled: true
+        },
+        pixelShiftStep: 0,
+        drawerOpen: false,
+        mgrTab: 'widgets',          // 'widgets' | 'features' | 'scene'
+        selectedSlotId: 'focus-main',
+        expandedSlotId: null,
+        hasExternalData: false,
+
+        // 声明式场景布局（12×8，首次启动：时钟 + 设备信息 + 操作指南 + 通用待机槽位）
+        scene: {
+          id: 'default-desk-ready',
+          name: '默认大屏就绪矩阵',
+          cols: 12,
+          rows: 8,
+          gapPx: 1,
+          slots: [
+            { id: 'clock-anchor', type: 'clock',         title: 'SYSTEM CLOCK',       x: 1,  y: 1, w: 3, h: 3, source: 'local://clock',        alert: 'normal', data: null },
+            { id: 'focus-main',   type: 'focus',         title: 'FOCUS // 焦点槽位',   x: 4,  y: 1, w: 6, h: 2, source: 'push://focus-main',    alert: 'normal', data: null },
+            { id: 'metric-top',   type: 'metric',        title: 'METRIC // 关键指标',  x: 10, y: 1, w: 3, h: 2, source: 'push://metric-top',    alert: 'normal', data: null },
+            { id: 'device-info',  type: 'device_info',   title: 'DEVICE // 本机信息',  x: 1,  y: 4, w: 3, h: 5, source: 'local://device',       alert: 'normal', data: null },
+            { id: 'guide-panel',  type: 'guide',         title: 'GUIDE // 操作指南',   x: 4,  y: 3, w: 3, h: 6, source: 'builtin://guide',      alert: 'normal', data: null },
+            { id: 'queue-main',   type: 'semantic_list', title: 'QUEUE // 列表槽位',   x: 7,  y: 3, w: 3, h: 6, source: 'push://queue-main',    alert: 'normal', data: null },
+            { id: 'status-nodes', type: 'status_grid',   title: 'NODES // 状态灯阵',   x: 10, y: 3, w: 3, h: 2, source: 'push://status-nodes',  alert: 'normal', data: null },
+            { id: 'trend-spark',  type: 'sparkline',     title: 'TREND // 趋势微图',   x: 10, y: 5, w: 3, h: 2, source: 'push://trend-spark',   alert: 'normal', data: null },
+            { id: 'event-bus',    type: 'event_stream',  title: 'STREAM // 事件总线',  x: 10, y: 7, w: 3, h: 2, source: 'push://event-bus',     alert: 'normal', data: null }
+          ]
+        }
+      };
+
+      const deviceScreen = document.getElementById('device-screen');
+      const matrixGrid = document.getElementById('matrix-grid');
+      const expandOverlay = document.getElementById('expand-overlay');
+      const expandPanel = document.getElementById('expand-panel');
+      const managerDrawer = document.getElementById('manager-drawer');
+      const mgrBody = document.getElementById('mgr-body');
+      const viewportStatus = document.getElementById('viewport-status');
+      const extToggleTheme = document.getElementById('ext-toggle-theme');
+
+      const WEEK_NAMES = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+      const pad2 = (n) => String(n).padStart(2, '0');
+
+      function getISOWeek(d) {
+        const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+        const dayNum = date.getUTCDay() || 7;
+        date.setUTCDate(date.getUTCDate() + 4 - dayNum);
+        const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
+        return Math.ceil((((date - yearStart) / 86400000) + 1) / 7);
+      }
+
+      function esc(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function getRealDeviceFacts() {
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'LOCAL';
+        return [
+          { k: 'PLATFORM', v: (navigator.platform || 'Unknown').toUpperCase() },
+          { k: 'SCREEN',   v: `${window.screen.width}×${window.screen.height} · DPR ${window.devicePixelRatio || 1}` },
+          { k: 'VIEWPORT', v: `${deviceScreen.clientWidth}×${deviceScreen.clientHeight} px` },
+          { k: 'NETWORK',  v: navigator.onLine ? 'ONLINE' : 'OFFLINE', color: navigator.onLine ? 'var(--m-emerald)' : 'var(--m-red)' },
+          { k: 'CPU CORES', v: navigator.hardwareConcurrency ? `${navigator.hardwareConcurrency} THREADS` : 'N/A' },
+          { k: 'TIMEZONE', v: tz },
+          { k: 'PUSH API', v: state.features.lanPushServer ? `:${state.features.lanPushPort} ${state.features.lanPushAuthToken ? '(TOKEN)' : '(OPEN)'}` : 'STOPPED', color: state.features.lanPushServer ? 'var(--m-cyan)' : 'var(--m-text-3)' },
+          { k: 'WAKELOCK', v: state.features.wakelock ? 'ACTIVE' : 'OFF', color: state.features.wakelock ? 'var(--m-emerald)' : 'var(--m-text-3)' }
+        ];
+      }
+
+      /* ======================================================================
+         3. 各类型瓦片渲染器（严格区分“真实内容”与“诚实待机态”）
+         ====================================================================== */
+      function renderStandbyBody(slot, hint) {
+        return `
+          <div class="flex-1 flex flex-col justify-between p-3">
+            <div class="flex items-center justify-between text-[11px] mono-num">
+              <span class="font-semibold tracking-wider truncate" style="color: var(--m-text-2);">${esc(slot.title)}</span>
+              <span class="tile-action-hint px-1 border text-[10px]" style="border-color: var(--m-grid-line); color: var(--m-cyan);">点击展开</span>
+            </div>
+            <div class="my-auto py-1">
+              <div class="flex items-center gap-2 mono-num text-xs font-medium" style="color: var(--m-text-3);">
+                <span class="inline-block w-1.5 h-1.5" style="background-color: var(--m-text-3);"></span>
+                <span>STANDBY // 等待数据源接入</span>
+              </div>
+              <div class="mt-1 text-[11px] mono-num truncate" style="color: var(--m-text-3);">${esc(hint)}</div>
+            </div>
+            <div class="flex items-center justify-between text-[10px] mono-num" style="color: var(--m-text-3);">
+              <span class="truncate">SLOT: ${esc(slot.id)}</span>
+              <span class="truncate">${esc(slot.source)}</span>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderTileContent(slot) {
+        const now = new Date();
+        const hh = pad2(now.getHours());
+        const mm = pad2(now.getMinutes());
+        const ss = pad2(now.getSeconds());
+        const dateStr = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())} · ${WEEK_NAMES[now.getDay()]} · W${pad2(getISOWeek(now))}`;
+
+        // 1. 真实时钟块
+        if (slot.type === 'clock') {
+          return `
+            <div class="flex-1 flex flex-col justify-between p-3.5 shift-target">
+              <div class="flex items-center justify-between text-[11px] mono-num">
+                <div class="flex items-center gap-2">
+                  <span class="inline-block w-2 h-2" style="background-color: ${state.features.lanPushServer ? 'var(--m-emerald)' : 'var(--m-text-3)'};"></span>
+                  <span style="color: var(--m-text-2);">${state.features.lanPushServer ? 'LAN PUSH READY' : 'LOCAL CLOCK'}</span>
+                </div>
+                <span id="secret-node-btn" class="px-1 text-[10px]" style="color: var(--m-text-3);" title="连击 5 次呼出管理页">HOST-01</span>
+              </div>
+
+              <div class="my-auto">
+                <div class="flex items-baseline mono-num leading-none">
+                  <span class="text-4xl font-bold tracking-tight" data-live="hm">${hh}:${mm}</span>
+                  <span class="text-xl font-medium ml-1" style="color: var(--m-cyan);" data-live="sec">:${ss}</span>
+                </div>
+                <div class="mt-2 text-xs mono-num" style="color: var(--m-text-2);" data-live="date">${dateStr}</div>
+              </div>
+
+              <div class="flex items-center justify-between text-[10px] mono-num" style="color: var(--m-text-3);">
+                <span>SHIFT: ${state.features.oledPixelShift ? 'ON (±1px)' : 'OFF'}</span>
+                <span>:${state.features.lanPushPort}</span>
+              </div>
+            </div>
+          `;
+        }
+
+        // 2. 真实设备信息块
+        if (slot.type === 'device_info') {
+          const facts = getRealDeviceFacts();
+          return `
+            <div class="flex-1 flex flex-col overflow-hidden">
+              <div class="flex items-center justify-between px-3 py-2 border-b text-[11px] mono-num" style="border-color: var(--m-row-line);">
+                <span class="font-semibold tracking-wider" style="color: var(--m-text-2);">${esc(slot.title)}</span>
+                <span style="color: var(--m-emerald);">LIVE</span>
+              </div>
+              <div class="flex-1 overflow-y-auto no-scrollbar px-3 py-1.5 flex flex-col justify-between">
+                ${facts.map(f => `
+                  <div class="flex items-center justify-between gap-2 py-1 border-b text-[11px] mono-num" style="border-color: var(--m-row-line);">
+                    <span class="shrink-0" style="color: var(--m-text-3);">${f.k}</span>
+                    <span class="truncate font-medium" style="color: ${f.color || 'var(--m-text-1)'};">${esc(f.v)}</span>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          `;
+        }
+
+        // 3. 操作指南块（真实内置，可替换删除）
+        if (slot.type === 'guide') {
+          const steps = [
+            { n: '01', title: '呼出 Widget 与功能管理页', desc: '三指轻触屏幕 / 点击右下 SYS [?] / 键盘 ? 键' },
+            { n: '02', title: '替换任意槽位瓦片', desc: '在管理页选中网格槽位，自由切换已注册的通用或自定义瓦片' },
+            { n: '03', title: '自定义块展开形态', desc: '点击任意瓦片进入该块专属展开视图（详情 / 控制台 / 交互区）' },
+            { n: '04', title: '局域网直推实时数据', desc: `POST /api/v1/tiles/{id}/data 推送真实 JSON 即刻点亮待机块` },
+            { n: '05', title: '热更新整屏场景布局', desc: 'PUT /api/v1/scene 下发新矩阵 JSON，免重新打包 APK' }
+          ];
+          return `
+            <div class="flex-1 flex flex-col overflow-hidden">
+              <div class="flex items-center justify-between px-3 py-2 border-b text-[11px] mono-num" style="border-color: var(--m-row-line);">
+                <span class="font-semibold tracking-wider" style="color: var(--m-cyan);">${esc(slot.title)}</span>
+                <span class="text-[10px]" style="color: var(--m-text-3);">可随时替换</span>
+              </div>
+              <div class="flex-1 overflow-y-auto no-scrollbar">
+                ${steps.map(s => `
+                  <div class="px-3 py-2 border-b flex items-start gap-2.5" style="border-color: var(--m-row-line);">
+                    <span class="mono-num text-[11px] font-semibold shrink-0" style="color: var(--m-cyan);">${s.n}</span>
+                    <div class="min-w-0">
+                      <div class="text-xs font-medium leading-snug" style="color: var(--m-text-1);">${s.title}</div>
+                      <div class="text-[11px] mt-0.5 leading-snug" style="color: var(--m-text-2);">${s.desc}</div>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          `;
+        }
+
+        // 以下均为需要真实数据源的通用瓦片：无数据时诚实渲染 STANDBY
+        if (!slot.data) {
+          const hints = {
+            focus: 'POST /api/v1/tiles/' + slot.id + '/data  { code, title, tag, progress }',
+            metric: '接收 { value, total, unit, percent } 实时渲染核心指标',
+            status_grid: '接收 nodes[] 数组以内部 2×2 细线子网格展示节点状态',
+            sparkline: '接收 series[] 与当前值渲染实时折线面积微图',
+            event_stream: 'POST /api/v1/tiles/' + slot.id + '/events 底部推入实时日志',
+            semantic_list: '接收 items[] 渲染高密度语义列表（任务 / Agent 队列）',
+            kv_card: '接收任意 JSON 键值对象自动渲染等宽信息表'
+          };
+          // 右下事件流槽位保留隐式 SYS [?] 触发角标
+          if (slot.id === 'event-bus') {
+            return `
+              <div class="flex-1 flex flex-col justify-between p-3">
+                <div class="flex items-center justify-between text-[11px] mono-num">
+                  <span class="font-semibold tracking-wider truncate" style="color: var(--m-text-2);">${esc(slot.title)}</span>
+                  <button type="button" data-open-mgr="true" class="px-1.5 py-0.5 border text-[10px] cursor-pointer" style="border-color: var(--m-grid-line); color: var(--m-cyan);">SYS [?]</button>
+                </div>
+                <div class="my-auto text-xs mono-num" style="color: var(--m-text-3);">
+                  ■ STANDBY // 等待事件流订阅或推送
+                </div>
+                <div class="flex items-center justify-between text-[10px] mono-num" style="color: var(--m-text-3);">
+                  <span>SLOT: ${esc(slot.id)}</span>
+                  <span>WS / SSE / PUSH</span>
+                </div>
+              </div>
+            `;
+          }
+          return renderStandbyBody(slot, hints[slot.type] || '等待真实数据');
+        }
+
+        // 当收到外部推送的真实载荷时，渲染对应的通用可视化形态
+        const d = slot.data;
+        if (slot.type === 'focus') {
+          return `
+            <div class="flex-1 flex flex-col justify-between p-3.5 shift-target">
+              <div class="flex items-center justify-between text-[11px] mono-num">
+                <div class="flex items-center gap-2">
+                  <span class="inline-block w-1.5 h-3" style="background-color: var(--m-cyan);"></span>
+                  <span class="font-semibold tracking-wider" style="color: var(--m-cyan);">${esc(slot.title)}</span>
+                  <span class="px-1 border text-[10px]" style="border-color: var(--m-grid-line); color: var(--m-text-2);">${esc(d.tag || 'ACTIVE')}</span>
+                </div>
+                <span class="text-[10px]" style="color: var(--m-text-3);">LIVE PAYLOAD · 点击展开</span>
+              </div>
+              <div class="flex items-center justify-between gap-3 my-auto">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2">
+                    <span class="px-1.5 py-0.5 text-xs font-semibold mono-num border" style="border-color: var(--m-grid-line); color: var(--m-cyan); background-color: var(--m-tile-active);">${esc(d.code || 'RUN')}</span>
+                    <span class="text-base font-semibold truncate">${esc(d.title)}</span>
+                  </div>
+                  <div class="mt-1 text-[11px] mono-num truncate" style="color: var(--m-text-2);">${esc(d.subtitle || '')}</div>
+                </div>
+                <div class="text-right mono-num shrink-0 px-2.5 py-1 border" style="border-color: var(--m-grid-line); background-color: var(--m-tile-hover);">
+                  <div class="text-xl font-bold leading-none" style="color: var(--m-cyan);">${esc(d.rightMetric || '--')}</div>
+                  <div class="text-[10px] mt-1" style="color: var(--m-text-3);">${esc(d.rightLabel || '')}</div>
+                </div>
+              </div>
+              <div class="absolute bottom-0 left-0 right-0 h-[2px]" style="background-color: var(--m-row-line);">
+                <div class="h-full" style="width: ${Math.min(100, Math.max(0, d.progress || 0))}%; background-color: var(--m-cyan);"></div>
+              </div>
+            </div>
+          `;
+        }
+
+        if (slot.type === 'metric') {
+          return `
+            <div class="flex-1 flex flex-col justify-between p-3 shift-target">
+              <div class="flex items-center justify-between text-[11px] mono-num">
+                <span class="font-semibold truncate" style="color: var(--m-text-2);">${esc(slot.title)}</span>
+                <span class="font-semibold" style="color: var(--m-emerald);">${esc(d.percent)}%</span>
+              </div>
+              <div class="my-auto flex items-baseline justify-between mono-num">
+                <div>
+                  <span class="text-3xl font-bold">${esc(d.value)}</span>
+                  <span class="text-sm mx-0.5" style="color: var(--m-text-3);">/</span>
+                  <span class="text-sm" style="color: var(--m-text-2);">${esc(d.total)}</span>
+                </div>
+                <div class="text-right text-[10px]" style="color: var(--m-text-3);">
+                  <div>${esc(d.meta1 || '')}</div>
+                  <div>${esc(d.meta2 || '')}</div>
+                </div>
+              </div>
+              <div class="w-full h-[3px]" style="background-color: var(--m-row-line);">
+                <div class="h-full" style="width: ${Math.min(100, d.percent || 0)}%; background-color: var(--m-emerald);"></div>
+              </div>
+            </div>
+          `;
+        }
+
+        if (slot.type === 'status_grid') {
+          const nodes = d.nodes || [];
+          return `
+            <div class="w-full h-full grid grid-cols-2 grid-rows-2" style="background-color: var(--m-row-line); gap: 1px;">
+              ${nodes.slice(0, 4).map(n => {
+                const c = n.state === 'warn' ? 'var(--m-amber)' : n.state === 'crit' ? 'var(--m-red)' : 'var(--m-emerald)';
+                const bg = n.state === 'warn' ? 'var(--m-warn-bg)' : n.state === 'crit' ? 'var(--m-crit-bg)' : 'var(--m-tile-bg)';
+                return `
+                  <div class="p-2 flex flex-col justify-between mono-num" style="background-color: ${bg};">
+                    <div class="flex items-center justify-between">
+                      <span class="text-[11px] font-semibold truncate">${esc(n.name)}</span>
+                      <span class="w-2 h-2 shrink-0" style="background-color: ${c};"></span>
+                    </div>
+                    <div>
+                      <div class="text-[10px] truncate" style="color: ${n.state === 'ok' ? 'var(--m-text-2)' : c};">${esc(n.metric)}</div>
+                      <div class="text-[9px] truncate" style="color: var(--m-text-3);">${esc(n.label)}</div>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `;
+        }
+
+        if (slot.type === 'sparkline') {
+          const pts = d.series || [10, 20, 15];
+          const max = Math.max(...pts, 1);
+          const min = Math.min(...pts, 0);
+          const span = Math.max(max - min, 1);
+          const coords = pts.map((v, i) => {
+            const x = (i / Math.max(pts.length - 1, 1)) * 300;
+            const y = 94 - ((v - min) / span) * 78;
+            return `${x.toFixed(1)},${y.toFixed(1)}`;
+          }).join(' ');
+          return `
+            <div class="flex-1 flex flex-col justify-between relative">
+              <div class="p-3 z-10">
+                <div class="flex items-center justify-between text-[11px] mono-num">
+                  <span class="font-semibold truncate" style="color: var(--m-text-2);">${esc(slot.title)}</span>
+                  <span style="color: var(--m-cyan);">${esc(d.sub || '')}</span>
+                </div>
+                <div class="mt-1 flex items-baseline gap-2 mono-num">
+                  <span class="text-2xl font-bold leading-none">${esc(d.current)}</span>
+                  <span class="text-[11px]" style="color: var(--m-emerald);">${esc(d.delta || '')}</span>
+                </div>
+              </div>
+              <div class="absolute inset-x-0 bottom-0 h-[54%] pointer-events-none">
+                <svg class="w-full h-full block" preserveAspectRatio="none" viewBox="0 0 300 100">
+                  <polygon fill="rgba(6, 182, 212, 0.16)" points="0,100 ${coords} 300,100"></polygon>
+                  <polyline fill="none" stroke="#06B6D4" stroke-width="1.5" vector-effect="non-scaling-stroke" points="${coords}"></polyline>
+                </svg>
+              </div>
+            </div>
+          `;
+        }
+
+        if (slot.type === 'event_stream') {
+          const evs = d.events || [];
+          return `
+            <div class="flex-1 flex flex-col overflow-hidden">
+              <div class="flex items-center justify-between px-3 py-1.5 border-b text-[11px] mono-num" style="border-color: var(--m-row-line);">
+                <span class="font-semibold truncate" style="color: var(--m-text-2);">${esc(slot.title)}</span>
+                <button type="button" data-open-mgr="true" class="px-1 border text-[10px] cursor-pointer" style="border-color: var(--m-grid-line); color: var(--m-cyan);">SYS [?]</button>
+              </div>
+              <div class="flex-1 overflow-hidden px-3 py-1.5 flex flex-col justify-end gap-1 mono-num text-[11px]">
+                ${evs.slice(-5).map(e => `
+                  <div class="flex items-center gap-1.5 truncate">
+                    <span class="shrink-0" style="color: var(--m-text-3);">${esc(e.ts)}</span>
+                    <span class="shrink-0 font-semibold" style="color: ${e.color || 'var(--m-cyan)'};">[${esc(e.tag)}]</span>
+                    <span class="truncate" style="color: var(--m-text-2);">${esc(e.msg)}</span>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          `;
+        }
+
+        if (slot.type === 'semantic_list') {
+          const items = d.items || [];
+          return `
+            <div class="flex-1 flex flex-col overflow-hidden">
+              <div class="flex items-center justify-between px-3 py-2 border-b text-[11px] mono-num" style="border-color: var(--m-row-line);">
+                <span class="font-semibold" style="color: var(--m-text-1);">${esc(slot.title)}</span>
+                <span class="px-1.5" style="background-color: var(--m-tile-hover); color: var(--m-text-2);">${items.length}</span>
+              </div>
+              <div class="flex-1 overflow-y-auto no-scrollbar">
+                ${items.map(it => {
+                  const bar = it.level === 'crit' ? 'var(--m-red)' : it.level === 'warn' ? 'var(--m-amber)' : it.level === 'active' ? 'var(--m-cyan)' : 'transparent';
+                  return `
+                    <div class="relative flex items-center gap-2 pl-3 pr-2.5 py-2 border-b" style="border-color: var(--m-row-line);">
+                      <span class="absolute left-0 top-0 bottom-0 w-[2px]" style="background-color: ${bar};"></span>
+                      <span class="mono-num text-[11px] font-semibold w-[56px] shrink-0" style="color: var(--m-text-2);">${esc(it.code)}</span>
+                      <span class="text-xs truncate flex-1">${esc(it.title)}</span>
+                      <span class="mono-num text-[10px] px-1 border shrink-0" style="border-color: var(--m-grid-line); color: ${bar === 'transparent' ? 'var(--m-text-3)' : bar};">${esc(it.badge)}</span>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          `;
+        }
+
+        // kv_card 通用键值兜底块
+        const entries = Object.entries(d);
+        return `
+          <div class="flex-1 flex flex-col overflow-hidden">
+            <div class="flex items-center justify-between px-3 py-2 border-b text-[11px] mono-num" style="border-color: var(--m-row-line);">
+              <span class="font-semibold" style="color: var(--m-text-2);">${esc(slot.title)}</span>
+              <span style="color: var(--m-cyan);">KV</span>
+            </div>
+            <div class="flex-1 overflow-y-auto no-scrollbar px-3 py-1">
+              ${entries.map(([k, v]) => `
+                <div class="flex items-center justify-between gap-2 py-1 border-b text-[11px] mono-num" style="border-color: var(--m-row-line);">
+                  <span style="color: var(--m-text-3);">${esc(k)}</span>
+                  <span class="truncate">${esc(typeof v === 'object' ? JSON.stringify(v) : v)}</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      /* ======================================================================
+         4. 渲染主矩阵 + 交互绑定
+         ====================================================================== */
+      function renderMatrix(pulseAll) {
+        deviceScreen.classList.toggle('app-theme-oled', state.features.theme === 'oled');
+        deviceScreen.classList.toggle('app-theme-eink', state.features.theme === 'eink');
+        extToggleTheme.textContent = state.features.theme === 'oled' ? '主题: OLED 深邃黑' : '主题: 墨水屏浅色';
+
+        matrixGrid.innerHTML = state.scene.slots.map(slot => {
+          const alertCls = state.features.alertBorderEnabled
+            ? (slot.alert === 'warning' ? 'alert-warning' : slot.alert === 'critical' ? 'alert-critical' : '')
+            : '';
+          return `
+            <section
+              class="m-tile cursor-pointer ${alertCls} ${pulseAll && slot.data ? 'm-pulse' : ''}"
+              data-slot-id="${esc(slot.id)}"
+              style="grid-column: ${slot.x} / span ${slot.w}; grid-row: ${slot.y} / span ${slot.h};"
+            >
+              ${renderTileContent(slot)}
+            </section>
+          `;
+        }).join('');
+
+        // 绑定每个槽位点击（打开自定义展开态）与隐式按钮
+        matrixGrid.querySelectorAll('.m-tile').forEach(tileEl => {
+          tileEl.addEventListener('click', (e) => {
+            if (e.target.closest('[data-open-mgr="true"]')) {
+              e.stopPropagation();
+              openManager('widgets');
+              return;
+            }
+            const id = tileEl.getAttribute('data-slot-id');
+            openExpandedView(id);
+          });
+        });
+
+        // 隐式左上角连击 5 次
+        const secretNode = document.getElementById('secret-node-btn');
+        if (secretNode) {
+          let taps = 0;
+          let timer = null;
+          secretNode.addEventListener('click', (e) => {
+            e.stopPropagation();
+            taps += 1;
+            clearTimeout(timer);
+            if (taps >= 5) {
+              taps = 0;
+              openManager('widgets');
+            } else {
+              timer = setTimeout(() => { taps = 0; }, 1200);
+            }
+          });
+        }
+      }
+
+      /* ======================================================================
+         5. 自定义块展开视图（Expandable Host 演示）
+         ====================================================================== */
+      function openExpandedView(slotId) {
+        const slot = state.scene.slots.find(s => s.id === slotId);
+        if (!slot) return;
+        const meta = TILE_CATALOG[slot.type] || { name: slot.type, expandLabel: '自定义展开态', desc: '' };
+        state.expandedSlotId = slotId;
+
+        const curlCmd = `curl -X POST http://<平板IP>:${state.features.lanPushPort}/api/v1/tiles/${slot.id}/data \\\n  ${state.features.lanPushAuthToken ? '-H "Authorization: Bearer <TOKEN>" \\\n  ' : ''}-H "Content-Type: application/json" \\\n  -d '{"title": "实时状态更新", "tag": "RUNNING", "progress": 68}'`;
+
+        expandPanel.innerHTML = `
+          <div class="flex items-center justify-between px-4 py-3 border-b" style="border-color: var(--m-grid-line);">
+            <div class="flex items-center gap-3 mono-num">
+              <span class="px-1.5 py-0.5 text-xs font-semibold" style="background-color: var(--m-cyan); color: #09090B;">EXPANDED VIEW</span>
+              <span class="text-sm font-semibold">${esc(slot.title)}</span>
+              <span class="text-xs" style="color: var(--m-text-3);">TYPE: ${esc(slot.type)} · ${esc(meta.expandLabel)}</span>
+            </div>
+            <div class="flex items-center gap-2 text-xs mono-num">
+              <button id="exp-swap-btn" type="button" class="px-2.5 py-1 border cursor-pointer" style="border-color: var(--m-cyan); color: var(--m-cyan);">替换此槽位瓦片</button>
+              <button id="exp-close-btn" type="button" class="px-2.5 py-1 border cursor-pointer" style="border-color: var(--m-grid-line); color: var(--m-text-2);">关闭 [ESC]</button>
+            </div>
+          </div>
+
+          <div class="flex-1 grid grid-cols-12 overflow-hidden" style="background-color: var(--m-grid-line); gap: 1px;">
+            <!-- 左侧：展开后的自定义交互/详情区域 -->
+            <div class="col-span-7 p-5 flex flex-col justify-between overflow-y-auto no-scrollbar" style="background-color: var(--m-tile-bg);">
+              <div>
+                <div class="text-xs mono-num uppercase tracking-wider" style="color: var(--m-cyan);">CUSTOM EXPANDABLE WORKSPACE // 可自定义展开形态</div>
+                <div class="mt-2 text-sm" style="color: var(--m-text-2);">${esc(meta.desc)}</div>
+
+                <div class="mt-4 p-3 border mono-num text-xs" style="border-color: var(--m-grid-line); background-color: var(--m-tile-hover);">
+                  <div class="font-semibold mb-1.5" style="color: var(--m-text-1);">当前实时数据快照：</div>
+                  <pre class="whitespace-pre-wrap break-all leading-relaxed" style="color: var(--m-text-2);">${
+                    slot.type === 'device_info'
+                      ? esc(JSON.stringify(Object.fromEntries(getRealDeviceFacts().map(f => [f.k, f.v])), null, 2))
+                      : slot.data
+                        ? esc(JSON.stringify(slot.data, null, 2))
+                        : '// STANDBY — 尚未收到外部真实数据源载荷'
+                  }</pre>
+                </div>
+              </div>
+
+              <div class="mt-4 pt-3 border-t text-xs" style="border-color: var(--m-row-line); color: var(--m-text-3);">
+                二次开发时，每个自定义瓦片（如 Agent 任务监控、任务操作板、详细图表）均可重写自己的展开视图，自由放入审批按钮、筛选栏、完整日志流或历史趋势分析。
+              </div>
+            </div>
+
+            <!-- 右侧：槽位元数据与局域网推送接入方式 -->
+            <div class="col-span-5 p-5 flex flex-col justify-between overflow-y-auto no-scrollbar" style="background-color: var(--m-tile-bg);">
+              <div class="space-y-3 text-xs mono-num">
+                <div class="font-semibold uppercase tracking-wider" style="color: var(--m-text-2);">SLOT METADATA // 槽位配置</div>
+                <div class="border" style="border-color: var(--m-grid-line);">
+                  <div class="flex justify-between px-3 py-1.5 border-b" style="border-color: var(--m-row-line);"><span style="color: var(--m-text-3);">SLOT ID</span><span>${esc(slot.id)}</span></div>
+                  <div class="flex justify-between px-3 py-1.5 border-b" style="border-color: var(--m-row-line);"><span style="color: var(--m-text-3);">GRID POS</span><span>(${slot.x}, ${slot.y}) · ${slot.w}×${slot.h}</span></div>
+                  <div class="flex justify-between px-3 py-1.5 border-b" style="border-color: var(--m-row-line);"><span style="color: var(--m-text-3);">DATA SOURCE</span><span style="color: var(--m-cyan);">${esc(slot.source)}</span></div>
+                  <div class="flex justify-between px-3 py-1.5"><span style="color: var(--m-text-3);">ALERT STATE</span><span>${esc(slot.alert.toUpperCase())}</span></div>
+                </div>
+
+                ${meta.needsSource ? `
+                  <div class="pt-2">
+                    <div class="font-semibold uppercase tracking-wider mb-1.5" style="color: var(--m-text-2);">LAN PUSH EXAMPLE // 外部直推示例</div>
+                    <pre class="p-2.5 border text-[11px] whitespace-pre-wrap break-all leading-relaxed" style="border-color: var(--m-grid-line); background-color: var(--m-tile-hover); color: var(--m-text-2);">${esc(curlCmd)}</pre>
+                  </div>
+                ` : ''}
+              </div>
+            </div>
+          </div>
+        `;
+
+        expandOverlay.classList.remove('hidden');
+        document.getElementById('exp-close-btn').addEventListener('click', closeExpandedView);
+        document.getElementById('exp-swap-btn').addEventListener('click', () => {
+          closeExpandedView();
+          state.selectedSlotId = slot.id;
+          openManager('widgets');
+        });
+      }
+
+      function closeExpandedView() {
+        state.expandedSlotId = null;
+        expandOverlay.classList.add('hidden');
+      }
+
+      expandOverlay.addEventListener('click', (e) => {
+        if (e.target === expandOverlay) closeExpandedView();
+      });
+
+      /* ======================================================================
+         6. 「Widget 与功能管理页」渲染（可替换瓦片 + 可自定义软件功能 + JSON）
+         ====================================================================== */
+      function openManager(tab) {
+        if (tab) state.mgrTab = tab;
+        state.drawerOpen = true;
+        managerDrawer.classList.remove('hidden');
+        renderManager();
+      }
+
+      function closeManager() {
+        state.drawerOpen = false;
+        managerDrawer.classList.add('hidden');
+      }
+
+      function renderManager() {
+        document.querySelectorAll('.mgr-tab').forEach(btn => {
+          const active = btn.getAttribute('data-mgr-tab') === state.mgrTab;
+          btn.style.backgroundColor = active ? 'var(--m-tile-active)' : 'transparent';
+          btn.style.color = active ? 'var(--m-cyan)' : 'var(--m-text-2)';
+        });
+
+        if (state.mgrTab === 'widgets') {
+          const sel = state.scene.slots.find(s => s.id === state.selectedSlotId) || state.scene.slots[0];
+          state.selectedSlotId = sel.id;
+
+          mgrBody.innerHTML = `
+            <div class="space-y-4">
+              <!-- 上半：交互式 12×8 槽位选择缩略图 -->
+              <div>
+                <div class="flex items-center justify-between text-xs mono-num mb-2">
+                  <span style="color: var(--m-text-2);">点击网格选中要替换或编辑的槽位：</span>
+                  <span style="color: var(--m-cyan);">已选中: ${esc(sel.id)} (${sel.w}×${sel.h})</span>
+                </div>
+                <div class="matrix-grid w-full h-[148px] border" style="border-color: var(--m-grid-line);">
+                  ${state.scene.slots.map(s => {
+                    const isSel = s.id === sel.id;
+                    return `
+                      <button
+                        type="button"
+                        data-pick-slot="${esc(s.id)}"
+                        class="text-left p-1.5 overflow-hidden flex flex-col justify-between cursor-pointer mono-num"
+                        style="
+                          grid-column: ${s.x} / span ${s.w};
+                          grid-row: ${s.y} / span ${s.h};
+                          background-color: ${isSel ? 'var(--m-tile-active)' : 'var(--m-tile-bg)'};
+                          outline: ${isSel ? '1px solid var(--m-cyan)' : 'none'};
+                          outline-offset: -1px;
+                          color: ${isSel ? 'var(--m-cyan)' : 'var(--m-text-2)'};
+                        "
+                      >
+                        <span class="text-[10px] font-semibold truncate">${esc(s.type)}</span>
+                        <span class="text-[9px] truncate" style="color: var(--m-text-3);">${esc(s.id)}</span>
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+
+              <!-- 中间：当前槽位快捷参数（标题 / 告警测试态） -->
+              <div class="p-3 border grid grid-cols-12 gap-3 items-center text-xs mono-num" style="border-color: var(--m-grid-line);">
+                <div class="col-span-7">
+                  <label class="block text-[10px] mb-1" style="color: var(--m-text-3);">槽位标题 (TITLE)</label>
+                  <input id="slot-title-input" type="text" value="${esc(sel.title)}" class="w-full px-2 py-1 border bg-transparent text-xs outline-none" style="border-color: var(--m-grid-line); color: var(--m-text-1);" />
+                </div>
+                <div class="col-span-5">
+                  <label class="block text-[10px] mb-1" style="color: var(--m-text-3);">边线告警态预览</label>
+                  <div class="flex gap-1">
+                    ${['normal', 'warning', 'critical'].map(lvl => `
+                      <button type="button" data-set-alert="${lvl}" class="flex-1 py-1 border text-[10px] cursor-pointer" style="
+                        border-color: ${sel.alert === lvl ? 'var(--m-cyan)' : 'var(--m-grid-line)'};
+                        color: ${sel.alert === lvl ? 'var(--m-cyan)' : 'var(--m-text-3)'};
+                      ">${lvl.toUpperCase()}</button>
+                    `).join('')}
+                  </div>
+                </div>
+              </div>
+
+              <!-- 下半：已注册 Widget 目录（点选即可直接替换当前槽位） -->
+              <div>
+                <div class="text-xs mono-num mb-2" style="color: var(--m-text-2);">已注册瓦片目录（点击直接替换槽位 <span style="color: var(--m-cyan);">${esc(sel.id)}</span>）：</div>
+                <div class="grid grid-cols-2 gap-2">
+                  ${Object.values(TILE_CATALOG).map(cat => {
+                    const active = sel.type === cat.type;
+                    return `
+                      <button
+                        type="button"
+                        data-swap-type="${cat.type}"
+                        class="p-2.5 border text-left cursor-pointer flex flex-col justify-between gap-1"
+                        style="
+                          border-color: ${active ? 'var(--m-cyan)' : 'var(--m-grid-line)'};
+                          background-color: ${active ? 'var(--m-tile-active)' : 'transparent'};
+                        "
+                      >
+                        <div class="flex items-center justify-between gap-2 text-xs">
+                          <span class="font-semibold" style="color: ${active ? 'var(--m-cyan)' : 'var(--m-text-1)'};">${cat.name}</span>
+                          <span class="mono-num text-[10px] px-1 border" style="border-color: var(--m-grid-line); color: var(--m-text-3);">${cat.category}</span>
+                        </div>
+                        <div class="text-[11px] leading-snug" style="color: var(--m-text-2);">${cat.desc}</div>
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            </div>
+          `;
+
+          mgrBody.querySelectorAll('[data-pick-slot]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              state.selectedSlotId = btn.getAttribute('data-pick-slot');
+              renderManager();
+            });
+          });
+
+          const titleInput = document.getElementById('slot-title-input');
+          titleInput.addEventListener('input', () => {
+            sel.title = titleInput.value;
+            renderMatrix(false);
+          });
+
+          mgrBody.querySelectorAll('[data-set-alert]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              sel.alert = btn.getAttribute('data-set-alert');
+              renderMatrix(false);
+              renderManager();
+            });
+          });
+
+          mgrBody.querySelectorAll('[data-swap-type]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              const nextType = btn.getAttribute('data-swap-type');
+              const cat = TILE_CATALOG[nextType];
+              sel.type = nextType;
+              sel.title = `${nextType.toUpperCase()} // ${cat.name}`;
+              sel.source = cat.needsSource ? `push://${sel.id}` : `local://${nextType}`;
+              sel.data = null; // 替换后归零等待对应新瓦片的真实数据
+              renderMatrix(false);
+              renderManager();
+            });
+          });
+        }
+
+        else if (state.mgrTab === 'features') {
+          const rows = [
+            {
+              key: 'theme',
+              name: '显示主题引擎 (Theme Module)',
+              desc: '在 OLED 深邃黑 (#09090B) 与高对比墨水屏浅色 (#FAFAFA) 之间切换；二次开发可注册更多主题令牌。',
+              valText: state.features.theme === 'oled' ? 'OLED 深邃黑' : '墨水屏浅色',
+              active: true,
+              onToggle: () => { state.features.theme = state.features.theme === 'oled' ? 'eink' : 'oled'; }
+            },
+            {
+              key: 'lanPushServer',
+              name: '局域网 HTTP 推送服务 (LAN Push Module)',
+              desc: `在平板本地监听端口 :${state.features.lanPushPort}，允许外部脚本或局域网设备直接向任意瓦片推入实时数据与新布局。`,
+              valText: state.features.lanPushServer ? '运行中 :' + state.features.lanPushPort : '已停用',
+              active: state.features.lanPushServer,
+              onToggle: () => { state.features.lanPushServer = !state.features.lanPushServer; }
+            },
+            {
+              key: 'lanPushAuthToken',
+              name: '局域网推送 Token 鉴权',
+              desc: '开启后要求外部推送请求携带 Bearer Token，防止局域网误推。',
+              valText: state.features.lanPushAuthToken ? '已开启' : '免鉴权',
+              active: state.features.lanPushAuthToken,
+              onToggle: () => { state.features.lanPushAuthToken = !state.features.lanPushAuthToken; }
+            },
+            {
+              key: 'wakelock',
+              name: '屏幕常亮锁定 (Wakelock Module)',
+              desc: '面向桌面副屏常驻运行，阻止 Android 系统自动熄屏。',
+              valText: state.features.wakelock ? '常亮已启用' : '跟随系统',
+              active: state.features.wakelock,
+              onToggle: () => { state.features.wakelock = !state.features.wakelock; }
+            },
+            {
+              key: 'oledPixelShift',
+              name: 'OLED 1px 防烧屏微偏移 (Burn-in Guard)',
+              desc: '开启后周期性对主要文本块施加无感 ±1px 循环位移，保护长期常亮的 OLED 面板。',
+              valText: state.features.oledPixelShift ? '运行中 (±1px)' : '已关闭',
+              active: state.features.oledPixelShift,
+              onToggle: () => { state.features.oledPixelShift = !state.features.oledPixelShift; }
+            },
+            {
+              key: 'alertBorderEnabled',
+              name: '分级告警 1px 内描边高亮',
+              desc: '当瓦片收到 warning / critical 状态时，以 1px 琥珀/绯红内描边静默高亮，不破坏网格几何。',
+              valText: state.features.alertBorderEnabled ? '已启用' : '已静音',
+              active: state.features.alertBorderEnabled,
+              onToggle: () => { state.features.alertBorderEnabled = !state.features.alertBorderEnabled; }
+            }
+          ];
+
+          mgrBody.innerHTML = `
+            <div class="space-y-3">
+              <div class="text-xs mono-num" style="color: var(--m-text-2);">
+                所有软件级功能均通过 Feature Module 接口注册，二次开发可随时增删自定义全局模块：
+              </div>
+              ${rows.map(r => `
+                <div class="p-3 border flex items-center justify-between gap-4" style="border-color: var(--m-grid-line);">
+                  <div class="min-w-0">
+                    <div class="text-xs font-semibold">${r.name}</div>
+                    <div class="text-[11px] mt-1 leading-snug" style="color: var(--m-text-2);">${r.desc}</div>
+                  </div>
+                  <button
+                    type="button"
+                    data-feat-key="${r.key}"
+                    class="px-3 py-1.5 text-xs mono-num border shrink-0 cursor-pointer"
+                    style="border-color: ${r.active ? 'var(--m-cyan)' : 'var(--m-grid-line)'}; color: ${r.active ? 'var(--m-cyan)' : 'var(--m-text-3)'};"
+                  >${r.valText}</button>
+                </div>
+              `).join('')}
+            </div>
+          `;
+
+          mgrBody.querySelectorAll('[data-feat-key]').forEach(btn => {
+            const key = btn.getAttribute('data-feat-key');
+            const row = rows.find(r => r.key === key);
+            btn.addEventListener('click', () => {
+              row.onToggle();
+              renderMatrix(false);
+              renderManager();
+            });
+          });
+        }
+
+        else {
+          const exportObj = {
+            id: state.scene.id,
+            name: state.scene.name,
+            grid: { cols: state.scene.cols, rows: state.scene.rows, gapPx: state.scene.gapPx },
+            features: state.features,
+            slots: state.scene.slots.map(({ data, ...rest }) => rest)
+          };
+          mgrBody.innerHTML = `
+            <div class="space-y-3 text-xs mono-num">
+              <div style="color: var(--m-text-2);">当前生效的声明式场景配置（你在「瓦片管理」做的任何替换都会实时反映在此 JSON 中）：</div>
+              <pre class="p-3 border overflow-x-auto leading-relaxed text-[11px]" style="border-color: var(--m-grid-line); background-color: var(--m-tile-hover); color: var(--m-text-1);">${esc(JSON.stringify(exportObj, null, 2))}</pre>
+            </div>
+          `;
+        }
+      }
+
+      /* ======================================================================
+         7. 外部联调工具条动作（模拟外部电脑 curl 推入实时载荷 vs 恢复零数据待机态）
+         ====================================================================== */
+      function pushExternalTestPayloads() {
+        const now = new Date();
+        const ts = `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`;
+        state.hasExternalData = true;
+
+        const payloads = {
+          focus: {
+            code: 'AGT-04',
+            title: '代码审查流水线执行中：分析核心网格引擎提交差异',
+            subtitle: 'PIPELINE: CODE-REVIEW · STEP 3/5 · STREAM CONNECTED',
+            tag: 'RUNNING',
+            rightMetric: '03:42',
+            rightLabel: 'ELAPSED',
+            progress: 64
+          },
+          metric: {
+            value: '18',
+            total: '24',
+            percent: 75,
+            meta1: 'ACTIVE: 4',
+            meta2: 'QUEUE: 2'
+          },
+          status_grid: {
+            nodes: [
+              { name: 'AGENT-A', metric: 'TOOL_CALL', label: 'RUNNING', state: 'warn' },
+              { name: 'API-GW',  metric: '12ms RTT',  label: 'HEALTHY', state: 'ok' },
+              { name: 'RUNNER',  metric: '2/4 SLOTS', label: 'READY',   state: 'ok' },
+              { name: 'MQTT',    metric: 'CONNECTED', label: 'TLS 1.3', state: 'ok' }
+            ]
+          },
+          sparkline: {
+            current: '41.2%',
+            delta: '-2.1%',
+            sub: 'CPU / 15m',
+            series: [34, 38, 36, 42, 47, 45, 43, 49, 46, 44, 40, 42, 41.2]
+          },
+          event_stream: {
+            events: [
+              { ts, tag: 'PUSH', color: 'var(--m-cyan)',    msg: 'POST /api/v1/tiles/focus-main/data (200 OK)' },
+              { ts, tag: 'AGT ', color: 'var(--m-amber)',   msg: 'agent-04 invoked tool: run_unit_tests' },
+              { ts, tag: 'SYNC', color: 'var(--m-emerald)', msg: 'all 6 external slots updated via LAN push' }
+            ]
+          },
+          semantic_list: {
+            items: [
+              { code: 'AGT-04', title: '执行自动化测试并汇总覆盖率报告', badge: 'RUN',  level: 'active' },
+              { code: 'TSK-19', title: '审批生产环境配置变更请求',       badge: 'WAIT', level: 'warn' },
+              { code: 'TSK-21', title: '整理平板桌面看板自定义瓦片文档',   badge: 'TODO', level: 'normal' },
+              { code: 'OPS-08', title: '核查网关 TLS 证书续期状态',       badge: 'CRIT', level: 'crit' }
+            ]
+          },
+          kv_card: {
+            endpoint: 'LAN PUSH',
+            receivedAt: ts,
+            schema: 'v1',
+            status: 'OK'
+          }
+        };
+
+        state.scene.slots.forEach(slot => {
+          if (TILE_CATALOG[slot.type]?.needsSource && payloads[slot.type]) {
+            slot.data = payloads[slot.type];
+          }
+        });
+
+        viewportStatus.textContent = `STATE: RECEIVED EXTERNAL LAN PUSH @ ${ts}`;
+        renderMatrix(true);
+      }
+
+      function resetToStandby() {
+        state.hasExternalData = false;
+        state.scene.slots.forEach(slot => {
+          slot.data = null;
+          slot.alert = 'normal';
+        });
+        viewportStatus.textContent = 'STATE: FIRST-LAUNCH STANDBY (NO MOCK DATA)';
+        renderMatrix(false);
+        if (state.drawerOpen) renderManager();
+      }
+
+      /* ======================================================================
+         8. 真实本地时钟刷新 & 防烧屏微偏移定时器 & 全局快捷键
+         ====================================================================== */
+      setInterval(() => {
+        const now = new Date();
+        const hm = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+        const sec = `:${pad2(now.getSeconds())}`;
+        const dateStr = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())} · ${WEEK_NAMES[now.getDay()]} · W${pad2(getISOWeek(now))}`;
+        deviceScreen.querySelectorAll('[data-live="hm"]').forEach(el => { el.textContent = hm; });
+        deviceScreen.querySelectorAll('[data-live="sec"]').forEach(el => { el.textContent = sec; });
+        deviceScreen.querySelectorAll('[data-live="date"]').forEach(el => { el.textContent = dateStr; });
+      }, 1000);
+
+      setInterval(() => {
+        if (!state.features.oledPixelShift) {
+          deviceScreen.querySelectorAll('.shift-target').forEach(n => { n.style.transform = ''; });
+          return;
+        }
+        const shifts = ['translate(1px,0)', 'translate(1px,1px)', 'translate(0,1px)', 'translate(-1px,0)', 'translate(0,0)'];
+        const tf = shifts[state.pixelShiftStep++ % shifts.length];
+        deviceScreen.querySelectorAll('.shift-target').forEach(n => {
+          n.style.transition = 'transform 0.6s ease';
+          n.style.transform = tf;
+        });
+      }, 4000);
+
+      document.querySelectorAll('.mgr-tab').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.mgrTab = btn.getAttribute('data-mgr-tab');
+          renderManager();
+        });
+      });
+
+      document.getElementById('mgr-close').addEventListener('click', closeManager);
+      document.getElementById('ext-open-mgr').addEventListener('click', () => state.drawerOpen ? closeManager() : openManager('widgets'));
+      document.getElementById('ext-toggle-theme').addEventListener('click', () => {
+        state.features.theme = state.features.theme === 'oled' ? 'eink' : 'oled';
+        renderMatrix(false);
+        if (state.drawerOpen) renderManager();
+      });
+      document.getElementById('ext-push-sample').addEventListener('click', pushExternalTestPayloads);
+      document.getElementById('ext-reset-standby').addEventListener('click', resetToStandby);
+
+      window.addEventListener('keydown', (e) => {
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+        if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+          e.preventDefault();
+          state.drawerOpen ? closeManager() : openManager('widgets');
+        } else if (e.key === 'Escape') {
+          if (state.expandedSlotId) closeExpandedView();
+          else if (state.drawerOpen) closeManager();
+        }
+      });
+
+      renderMatrix(false);
+    })();
+  </script>
+</body>
+</html>

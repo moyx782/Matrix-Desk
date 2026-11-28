@@ -1,0 +1,6 @@
+{
+  "name": "Matrix Desk",
+  "description": "General-purpose borderless 1px hairline real-time dashboard host with 12x8 configurable matrix, LAN HTTP push API, WebSocket/SSE/HTTP data hub, and extensible widget & feature manager.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

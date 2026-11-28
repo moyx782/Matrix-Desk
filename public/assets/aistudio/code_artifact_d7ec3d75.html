@@ -1,0 +1,1581 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>DESK COMMAND & TASK MATRIX // 桌面实时看板与任务矩阵</title>
+  <!-- 引入 Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- 引入 JetBrains Mono 与 Inter 字体 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    /* ==========================================================================
+       核心视觉令牌与主题变量（无圆角 · 1px 极细线底色透出法）
+       ========================================================================== */
+    :root {
+      --grid-line: #27272A;         /* 主 1px 网格分割线颜色（根容器底色） */
+      --row-line: #18181B;          /* 任务行内次级 1px 暗线 */
+      --tile-bg: #09090B;           /* 常规块不透明深邃黑底色 */
+      --tile-bg-hover: #111115;     /* 微交互悬停态底色 */
+      --tile-bg-active: #16161D;    /* 选中/聚焦微高亮底色 */
+      --text-primary: #F4F4F5;      /* 主文字色 */
+      --text-secondary: #A1A1AA;    /* 次要文字色 */
+      --text-muted: #52525B;        /* 极暗辅助文字色 */
+      --accent-cyan: #06B6D4;       /* 时间游标与焦点青蓝 */
+      --accent-emerald: #10B981;    /* 正常在线翠绿 */
+      --accent-amber: #F59E0B;      /* 高优/构建中琥珀 */
+      --accent-red: #EF4444;        /* 紧急/告警绯红 */
+      --accent-blocked: #E11D48;    /* 阻塞态深品红 */
+      --mask-fade: rgba(9, 9, 11, 1);
+      --mask-transparent: rgba(9, 9, 11, 0);
+      --pulse-bg: rgba(39, 39, 42, 0.55);
+    }
+
+    /* 墨水屏 / 浅色高对比仪器主题 */
+    body.theme-eink {
+      --grid-line: #D4D4D8;
+      --row-line: #E4E4E7;
+      --tile-bg: #FAFAFA;
+      --tile-bg-hover: #F4F4F5;
+      --tile-bg-active: #EFEFF1;
+      --text-primary: #09090B;
+      --text-secondary: #52525B;
+      --text-muted: #A1A1AA;
+      --accent-cyan: #0284C7;
+      --accent-emerald: #059669;
+      --accent-amber: #D97706;
+      --accent-red: #DC2626;
+      --accent-blocked: #BE123C;
+      --mask-fade: rgba(250, 250, 250, 1);
+      --mask-transparent: rgba(250, 250, 250, 0);
+      --pulse-bg: rgba(212, 212, 216, 0.55);
+    }
+
+    /* 强制全局零圆角、零外框、防文字抖动 */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background-color: var(--tile-bg);
+      color: var(--text-primary);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* 等宽工程数字规范 */
+    .mono-num {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+    }
+
+    /* 12列 × 8行 底色透出法主网格容器（外圈0边距无框，内部1px间距透出分割线） */
+    #matrix-root {
+      width: 100vw;
+      height: 100vh;
+      margin: 0;
+      padding: 0;
+      background-color: var(--grid-line);
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      grid-template-rows: repeat(8, minmax(0, 1fr));
+      gap: 1px;
+      transition: transform 0.6s ease;
+    }
+
+    /* 响应式降级：窄屏竖屏平板/手机自动适配滚动，横屏平板严格锁定 12x8 */
+    @media (max-width: 820px) and (orientation: portrait) {
+      html, body {
+        overflow-y: auto;
+        height: auto;
+      }
+      #matrix-root {
+        height: auto;
+        min-height: 100vh;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        grid-template-rows: auto;
+      }
+      .tile-clock { grid-column: span 6 !important; grid-row: auto !important; min-height: 160px; }
+      .tile-focus { grid-column: span 6 !important; grid-row: auto !important; min-height: 130px; }
+      .tile-todo  { grid-column: span 6 !important; grid-row: auto !important; height: 320px; }
+      .tile-prog  { grid-column: span 6 !important; grid-row: auto !important; height: 320px; }
+      .tile-sched { grid-column: span 6 !important; grid-row: auto !important; height: 260px; }
+      .tile-rate, .tile-status, .tile-spark, .tile-ticker {
+        grid-column: span 3 !important;
+        grid-row: auto !important;
+        height: 160px;
+      }
+    }
+
+    /* 单个信息块通用样式 */
+    .tile {
+      background-color: var(--tile-bg);
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: background-color 0.2s ease;
+    }
+
+    /* 告警边框演示态（内描边 1px 琥珀/绯红，不破坏网格尺寸） */
+    .tile.alert-warning {
+      outline: 1px solid var(--accent-amber);
+      outline-offset: -1px;
+    }
+    .tile.alert-critical {
+      outline: 1px solid var(--accent-red);
+      outline-offset: -1px;
+      background-color: rgba(239, 68, 68, 0.06);
+    }
+
+    /* 实时采样微弱脉冲反馈 */
+    @keyframes tilePulse {
+      0% { background-color: var(--pulse-bg); }
+      100% { background-color: var(--tile-bg); }
+    }
+    .pulse-flash {
+      animation: tilePulse 0.42s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    /* 隐藏滚动条但保留触控平滑滚动 */
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+
+    /* 列表底部与顶部渐隐遮罩 */
+    .fade-bottom-mask {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 20px;
+      background: linear-gradient(to bottom, var(--mask-transparent), var(--mask-fade));
+      pointer-events: none;
+      z-index: 10;
+    }
+    .fade-top-mask {
+      position: absolute;
+      top: 28px;
+      left: 0;
+      right: 0;
+      height: 18px;
+      background: linear-gradient(to top, var(--mask-transparent), var(--mask-fade));
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    /* 任务行样式与滑动反馈 */
+    .task-row {
+      position: relative;
+      border-bottom: 1px solid var(--row-line);
+      background-color: var(--tile-bg);
+      transition: transform 0.18s ease, background-color 0.15s ease, opacity 0.25s ease;
+      touch-action: pan-y;
+    }
+    .task-row:hover {
+      background-color: var(--tile-bg-hover);
+    }
+    .task-row.is-focused {
+      background-color: var(--tile-bg-active);
+    }
+    .task-row.is-completing .task-title,
+    .task-row.is-completing .task-id {
+      text-decoration: line-through;
+      text-decoration-thickness: 1px;
+      opacity: 0.3;
+    }
+
+    /* 呼吸灯动画 */
+    @keyframes breathe {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+    .dot-breathe {
+      animation: breathe 2.2s infinite ease-in-out;
+    }
+
+    /* 时间游标慢速呼吸 */
+    @keyframes cursorGlow {
+      0%, 100% { opacity: 0.95; }
+      50% { opacity: 0.5; }
+    }
+    .time-cursor-line {
+      animation: cursorGlow 3s infinite ease-in-out;
+    }
+
+    /* 事件流推入动画 */
+    @keyframes slideUpIn {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+    .ticker-item-enter {
+      animation: slideUpIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ========================================================================
+       12列 × 8行 严格闭合平铺主矩阵（底色 #27272A + 1px gap 形成极细单线）
+       ======================================================================== -->
+  <main id="matrix-root">
+
+    <!-- 1. 左上 [实时时钟与基准锚点] (列 1-3, 行 1-3 -> 3×3) -->
+    <section
+      id="tile-clock"
+      class="tile tile-clock justify-between p-4 cursor-pointer select-none"
+      style="grid-column: 1 / 4; grid-row: 1 / 4;"
+      title="双击切换全屏沉浸模式"
+    >
+      <!-- 顶部连接状态栏 -->
+      <div class="flex items-center justify-between text-[11px] mono-num">
+        <div class="flex items-center gap-2">
+          <span id="ws-dot" class="inline-block w-2 h-2" style="background-color: var(--accent-emerald);"></span>
+          <span class="font-medium tracking-wider" style="color: var(--text-secondary);">SYNC // LIVE</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="ws-latency" style="color: var(--accent-emerald);">WS 14ms</span>
+          <span id="secret-trigger-tl" class="px-1 py-0.5 text-[10px]" style="color: var(--text-muted);" title="连续点击5次或按 ? 键打开面板">NODE-01</span>
+        </div>
+      </div>
+
+      <!-- 中部超大号实时精确时钟 -->
+      <div class="my-auto py-1">
+        <div class="flex items-baseline tracking-tight mono-num leading-none">
+          <span id="clock-hm" class="text-4xl lg:text-5xl xl:text-6xl font-bold">09:42</span>
+          <span id="clock-sec" class="text-xl lg:text-2xl xl:text-3xl font-medium ml-1.5" style="color: var(--accent-cyan);">:18</span>
+        </div>
+        <div id="clock-date" class="mt-2.5 text-xs lg:text-sm font-medium tracking-wide mono-num" style="color: var(--text-secondary);">
+          2026-11-29 · 星期日 · W48
+        </div>
+      </div>
+
+      <!-- 底部锚点提示与全屏状态 -->
+      <div class="flex items-center justify-between text-[10px] mono-num" style="color: var(--text-muted);">
+        <span id="shift-indicator">PIXEL-SHIFT: OFF</span>
+        <span id="fullscreen-hint">双击全屏</span>
+      </div>
+    </section>
+
+    <!-- 2. 中上 [当前聚焦任务与计时器] (列 4-9, 行 1-2 -> 6×2) -->
+    <section
+      id="tile-focus"
+      class="tile tile-focus justify-between p-4"
+      style="grid-column: 4 / 10; grid-row: 1 / 3;"
+    >
+      <!-- 顶部栏头 -->
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="inline-block w-1.5 h-3.5" style="background-color: var(--accent-cyan);"></span>
+          <span class="text-[11px] font-semibold tracking-widest uppercase mono-num" style="color: var(--accent-cyan);">
+            CURRENT FOCUS // 当前推进焦点
+          </span>
+          <span id="focus-tag" class="text-[10px] px-1.5 py-0.5 mono-num border" style="border-color: var(--grid-line); color: var(--text-secondary);">
+            IN PROGRESS
+          </span>
+        </div>
+        <span class="text-[10px] mono-num" style="color: var(--text-muted);">单击右侧计时器暂停 / 继续</span>
+      </div>
+
+      <!-- 中部核心焦点任务 + 正向专注计时器 -->
+      <div class="flex items-center justify-between gap-4 my-auto">
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-2.5">
+            <span id="focus-id" class="text-xs lg:text-sm font-semibold mono-num px-1.5 py-0.5" style="background-color: var(--tile-bg-active); color: var(--accent-cyan); border: 1px solid var(--grid-line);">
+              LIN-204
+            </span>
+            <h1 id="focus-title" class="text-base lg:text-xl xl:text-2xl font-semibold truncate">
+              重构网关 WebSocket 零拷贝帧解析器与重连状态机
+            </h1>
+          </div>
+          <div class="mt-1.5 flex items-center gap-4 text-[11px] mono-num" style="color: var(--text-secondary);">
+            <span id="focus-priority-label">PRIORITY: HIGH (P1)</span>
+            <span>·</span>
+            <span id="focus-session-note">SESSION TARGET: 45:00</span>
+          </div>
+        </div>
+
+        <!-- 可点击计时热区 -->
+        <button
+          id="timer-toggle-btn"
+          type="button"
+          class="flex flex-col items-end justify-center px-3 py-1.5 cursor-pointer transition-colors border"
+          style="border-color: var(--grid-line); background-color: var(--tile-bg-hover);"
+          title="单击暂停或恢复计时"
+        >
+          <div class="flex items-center gap-2">
+            <span id="timer-state-dot" class="w-2 h-2 dot-breathe" style="background-color: var(--accent-cyan);"></span>
+            <span id="focus-timer" class="text-2xl lg:text-3xl xl:text-4xl font-bold mono-num leading-none">24:16</span>
+          </div>
+          <span id="timer-status-text" class="text-[10px] mono-num mt-1" style="color: var(--text-muted);">FOCUSING · 点击暂停</span>
+        </button>
+      </div>
+
+      <!-- 底部贴边 2px 进度细条 -->
+      <div class="absolute bottom-0 left-0 right-0 h-[2px]" style="background-color: var(--row-line);">
+        <div id="focus-progress-bar" class="h-full transition-all duration-500" style="width: 54%; background-color: var(--accent-cyan);"></div>
+      </div>
+    </section>
+
+    <!-- 3. 右上1 [今日完成率] (列 10-12, 行 1-2 -> 3×2) -->
+    <section
+      id="tile-rate"
+      class="tile tile-rate justify-between p-3.5"
+      style="grid-column: 10 / 13; grid-row: 1 / 3;"
+    >
+      <div class="flex items-center justify-between text-[11px] mono-num">
+        <span class="font-semibold tracking-wider uppercase" style="color: var(--text-secondary);">DAILY VELOCITY // 今日完成</span>
+        <span id="rate-percent" class="font-semibold" style="color: var(--accent-emerald);">64%</span>
+      </div>
+
+      <div class="my-auto flex items-baseline justify-between">
+        <div class="mono-num leading-none">
+          <span id="rate-done" class="text-3xl lg:text-4xl font-bold">09</span>
+          <span class="text-lg lg:text-xl mx-0.5" style="color: var(--text-muted);">/</span>
+          <span id="rate-total" class="text-lg lg:text-xl font-medium" style="color: var(--text-secondary);">14</span>
+        </div>
+        <div class="text-right mono-num text-[10px]" style="color: var(--text-muted);">
+          <div>REMAINING: <span id="rate-remain" style="color: var(--text-primary);">5</span></div>
+          <div class="mt-0.5">BLOCKED: <span id="rate-blocked" style="color: var(--accent-blocked);">1</span></div>
+        </div>
+      </div>
+
+      <!-- 百分比极细进度条 -->
+      <div class="w-full h-[3px]" style="background-color: var(--row-line);">
+        <div id="rate-bar" class="h-full transition-all duration-300" style="width: 64%; background-color: var(--accent-emerald);"></div>
+      </div>
+    </section>
+
+    <!-- 4. 左下 [今日日程时间轴] (列 1-3, 行 4-8 -> 3×5) -->
+    <section
+      id="tile-sched"
+      class="tile tile-sched"
+      style="grid-column: 1 / 4; grid-row: 4 / 9;"
+    >
+      <!-- 栏头 -->
+      <div class="flex items-center justify-between px-3.5 py-2.5 border-b" style="border-color: var(--row-line);">
+        <span class="text-[11px] font-semibold tracking-wider uppercase mono-num" style="color: var(--text-secondary);">
+          TIMELINE // 今日日程轴
+        </span>
+        <span id="next-event-eta" class="text-[10px] mono-num" style="color: var(--accent-cyan);">NEXT IN 38M</span>
+      </div>
+
+      <!-- 时间轴主体 -->
+      <div id="schedule-container" class="relative flex-1 overflow-y-auto no-scrollbar px-3.5 py-2 flex flex-col justify-between">
+        <!-- 动态 1px 青蓝色当前时间高亮游标线 -->
+        <div
+          id="current-time-cursor"
+          class="time-cursor-line absolute left-0 right-0 h-[1px] z-20 pointer-events-none flex items-center"
+          style="top: 42%; background-color: var(--accent-cyan);"
+        >
+          <span class="inline-block w-1.5 h-1.5" style="background-color: var(--accent-cyan);"></span>
+          <span id="cursor-time-badge" class="ml-auto mr-2 px-1 text-[9px] mono-num font-semibold" style="background-color: var(--accent-cyan); color: #09090B;">
+            NOW
+          </span>
+        </div>
+
+        <!-- 日程节点由 JS 动态渲染 -->
+        <div id="schedule-list" class="flex flex-col justify-between h-full py-1"></div>
+      </div>
+    </section>
+
+    <!-- 5. 中下左 [待办队列 Todo / Next] (列 4-6, 行 3-8 -> 3×6) -->
+    <section
+      id="tile-todo"
+      class="tile tile-todo"
+      style="grid-column: 4 / 7; grid-row: 3 / 9;"
+    >
+      <!-- 栏头（支持双击展开快速录入） -->
+      <div
+        id="todo-header"
+        class="flex items-center justify-between px-3.5 py-2.5 border-b cursor-pointer select-none"
+        style="border-color: var(--row-line);"
+        title="双击此栏头快速新建待办任务"
+      >
+        <div class="flex items-center gap-2">
+          <span class="w-1.5 h-1.5" style="background-color: var(--text-secondary);"></span>
+          <span class="text-[11px] font-semibold tracking-wider uppercase mono-num" style="color: var(--text-primary);">
+            TODO / NEXT
+          </span>
+          <span id="count-todo" class="text-[11px] mono-num px-1.5 py-0.2" style="background-color: var(--tile-bg-hover); color: var(--text-secondary);">
+            0
+          </span>
+        </div>
+        <button
+          id="quick-add-btn"
+          type="button"
+          class="text-[10px] mono-num px-1.5 py-0.5 transition-colors hover:opacity-80"
+          style="color: var(--text-muted);"
+          title="点击或双击标题栏录入新任务"
+        >
+          + 双击录入
+        </button>
+      </div>
+
+      <!-- 极简无外框单行快速输入框（默认收起） -->
+      <div id="quick-input-wrap" class="hidden px-3.5 py-2 border-b" style="border-color: var(--accent-cyan); background-color: var(--tile-bg-hover);">
+        <div class="flex items-center gap-2">
+          <span class="text-[11px] mono-num font-semibold" style="color: var(--accent-cyan);">NEW&gt;</span>
+          <input
+            id="quick-task-input"
+            type="text"
+            placeholder="输入任务标题，回车落入队列 (支持前缀 !紧急 / ^高优)..."
+            class="w-full bg-transparent text-xs outline-none border-none p-0"
+            style="color: var(--text-primary);"
+            autocomplete="off"
+          />
+        </div>
+      </div>
+
+      <!-- 待办滚动列表 -->
+      <div id="todo-list" class="flex-1 overflow-y-auto no-scrollbar pb-6"></div>
+      <div class="fade-bottom-mask"></div>
+    </section>
+
+    <!-- 6. 中下右 [进行中 / 阻塞 In Progress] (列 7-9, 行 3-8 -> 3×6) -->
+    <section
+      id="tile-prog"
+      class="tile tile-prog"
+      style="grid-column: 7 / 10; grid-row: 3 / 9;"
+    >
+      <!-- 栏头 -->
+      <div class="flex items-center justify-between px-3.5 py-2.5 border-b" style="border-color: var(--row-line);">
+        <div class="flex items-center gap-2">
+          <span class="w-1.5 h-1.5" style="background-color: var(--accent-cyan);"></span>
+          <span class="text-[11px] font-semibold tracking-wider uppercase mono-num" style="color: var(--text-primary);">
+            ACTIVE / BLOCKED
+          </span>
+          <span id="count-prog" class="text-[11px] mono-num px-1.5 py-0.2" style="background-color: var(--tile-bg-hover); color: var(--text-secondary);">
+            0
+          </span>
+        </div>
+        <span class="text-[10px] mono-num" style="color: var(--text-muted);">右滑完成 · 左滑流转</span>
+      </div>
+
+      <!-- 进行中/阻塞滚动列表 -->
+      <div id="prog-list" class="flex-1 overflow-y-auto no-scrollbar pb-6"></div>
+      <div class="fade-bottom-mask"></div>
+    </section>
+
+    <!-- 7. 右侧2 [服务与构建状态灯牌] (列 10-12, 行 3-4 -> 3×2) -->
+    <section
+      id="tile-status"
+      class="tile tile-status"
+      style="grid-column: 10 / 13; grid-row: 3 / 5;"
+    >
+      <!-- 内部采用 2×2 1px 极细线子网格平铺 -->
+      <div
+        id="service-subgrid"
+        class="w-full h-full grid grid-cols-2 grid-rows-2"
+        style="background-color: var(--row-line); gap: 1px;"
+      >
+        <!-- 由 JS 渲染 4 个服务灯牌：API-GW, PROD-DB, CI-MAIN, MQTT-BUS -->
+      </div>
+    </section>
+
+    <!-- 8. 右侧3 [实时负载趋势微图 Sparkline] (列 10-12, 行 5-6 -> 3×2) -->
+    <section
+      id="tile-spark"
+      class="tile tile-spark justify-between"
+      style="grid-column: 10 / 13; grid-row: 5 / 7;"
+    >
+      <!-- 上层悬浮实时指标 -->
+      <div class="p-3.5 z-10 pointer-events-none">
+        <div class="flex items-center justify-between text-[11px] mono-num">
+          <span class="font-semibold tracking-wider uppercase" style="color: var(--text-secondary);">CLUSTER LOAD // 吞吐负载</span>
+          <span id="spark-rps" class="text-[10px]" style="color: var(--accent-cyan);">12.4k req/s</span>
+        </div>
+        <div class="mt-1.5 flex items-baseline gap-2.5 mono-num">
+          <span id="spark-cpu" class="text-2xl lg:text-3xl font-bold leading-none">42.8%</span>
+          <span id="spark-delta" class="text-[11px]" style="color: var(--accent-emerald);">-1.4%</span>
+        </div>
+      </div>
+
+      <!-- 底部无缝贴边动态 SVG 折线面积微图 -->
+      <div class="absolute inset-x-0 bottom-0 h-[58%] pointer-events-none">
+        <svg id="sparkline-svg" class="w-full h-full block" preserveAspectRatio="none" viewBox="0 0 300 100">
+          <defs>
+            <linearGradient id="sparkGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#06B6D4" stop-opacity="0.34" />
+              <stop offset="100%" stop-color="#06B6D4" stop-opacity="0.0" />
+            </linearGradient>
+          </defs>
+          <polygon id="spark-area" fill="url(#sparkGrad)" points="0,100 300,100" />
+          <polyline id="spark-line" fill="none" stroke="#06B6D4" stroke-width="1.5" vector-effect="non-scaling-stroke" points="" />
+        </svg>
+      </div>
+    </section>
+
+    <!-- 9. 右侧4 [实时事件流 Ticker] (列 10-12, 行 7-8 -> 3×2) -->
+    <section
+      id="tile-ticker"
+      class="tile tile-ticker"
+      style="grid-column: 10 / 13; grid-row: 7 / 9;"
+    >
+      <div class="flex items-center justify-between px-3.5 py-2 border-b z-20" style="border-color: var(--row-line); background-color: var(--tile-bg);">
+        <span class="text-[11px] font-semibold tracking-wider uppercase mono-num" style="color: var(--text-secondary);">
+          EVENT STREAM // 实时总线
+        </span>
+        <button
+          id="drawer-trigger-br"
+          type="button"
+          class="text-[10px] mono-num px-1 cursor-pointer transition-opacity hover:opacity-100 opacity-60"
+          style="color: var(--text-muted);"
+          title="连续点击右下角或按 ? 键呼出控制抽屉"
+        >
+          SYS [?]
+        </button>
+      </div>
+
+      <!-- 顶部渐隐遮罩 -->
+      <div class="fade-top-mask"></div>
+
+      <!-- 底部推入实时日志流 -->
+      <div id="ticker-list" class="flex-1 overflow-hidden px-3.5 py-2 flex flex-col justify-end gap-1.5 mono-num text-[11px]">
+        <!-- 动态推入事件 -->
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ========================================================================
+       隐式半透明极细线配置抽屉（按 ? 键 / 三指轻触 / 连击角落呼出）
+       ======================================================================== -->
+  <aside
+    id="config-drawer"
+    class="fixed top-0 right-0 bottom-0 w-80 z-50 translate-x-full transition-transform duration-200 flex flex-col justify-between p-5 border-l"
+    style="background-color: rgba(9, 9, 11, 0.94); backdrop-filter: blur(8px); border-color: var(--grid-line);"
+  >
+    <div>
+      <div class="flex items-center justify-between pb-3 border-b" style="border-color: var(--grid-line);">
+        <div>
+          <div class="text-xs font-bold tracking-widest uppercase mono-num" style="color: var(--text-primary);">MATRIX CONFIG // 终端控制</div>
+          <div class="text-[10px] mono-num mt-0.5" style="color: var(--text-muted);">ZERO-GAP HAIRLINE ENGINE v2.6</div>
+        </div>
+        <button id="close-drawer-btn" type="button" class="px-2 py-1 text-xs mono-num border" style="border-color: var(--grid-line); color: var(--text-secondary);">
+          ESC 关闭
+        </button>
+      </div>
+
+      <!-- 配置项列表 -->
+      <div class="mt-5 space-y-4 text-xs">
+        <!-- 1. 主题模式切换 -->
+        <div class="p-3 border" style="border-color: var(--grid-line);">
+          <div class="flex items-center justify-between">
+            <span class="font-medium">显示主题模式</span>
+            <button id="opt-theme-btn" type="button" class="px-2.5 py-1 mono-num text-[11px] border" style="border-color: var(--accent-cyan); color: var(--accent-cyan);">
+              深邃黑 #09090B
+            </button>
+          </div>
+          <p class="mt-1.5 text-[11px]" style="color: var(--text-muted);">支持 OLED 纯黑暗线模式与高对比电子墨水屏浅色模式切换。</p>
+        </div>
+
+        <!-- 2. 告警边框演示 -->
+        <div class="p-3 border" style="border-color: var(--grid-line);">
+          <div class="flex items-center justify-between">
+            <span class="font-medium">分级告警边框态演示</span>
+            <button id="opt-alert-btn" type="button" class="px-2.5 py-1 mono-num text-[11px] border" style="border-color: var(--grid-line); color: var(--text-secondary);">
+              OFF (正常)
+            </button>
+          </div>
+          <p class="mt-1.5 text-[11px]" style="color: var(--text-muted);">模拟服务异常或负载飙升时，单块 1px 极细线切换琥珀/绯红高亮。</p>
+        </div>
+
+        <!-- 3. OLED 1px 防烧屏微偏移 -->
+        <div class="p-3 border" style="border-color: var(--grid-line);">
+          <div class="flex items-center justify-between">
+            <span class="font-medium">OLED 1px 像素微偏移保护</span>
+            <button id="opt-burnin-btn" type="button" class="px-2.5 py-1 mono-num text-[11px] border" style="border-color: var(--grid-line); color: var(--text-secondary);">
+              已关闭
+            </button>
+          </div>
+          <p class="mt-1.5 text-[11px]" style="color: var(--text-muted);">开启后周期性对网格内部元素施加 ±1px 无感循环位移，防止平板长期常亮烧屏。</p>
+        </div>
+
+        <!-- 4. 全屏沉浸开关 -->
+        <div class="p-3 border" style="border-color: var(--grid-line);">
+          <div class="flex items-center justify-between">
+            <span class="font-medium">浏览器全屏锁定</span>
+            <button id="opt-fs-btn" type="button" class="px-2.5 py-1 mono-num text-[11px] border" style="border-color: var(--grid-line); color: var(--text-secondary);">
+              切换全屏
+            </button>
+          </div>
+          <p class="mt-1.5 text-[11px]" style="color: var(--text-muted);">亦可随时双击左上角【实时时钟】色块进出全屏。</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 快捷键与手势说明 -->
+    <div class="pt-3 border-t text-[10px] mono-num space-y-1" style="border-color: var(--grid-line); color: var(--text-muted);">
+      <div>• 单击任务主体：推送至顶部【当前推进焦点】</div>
+      <div>• 右滑任务 / 点 [✓]：1px 删除线 + 3s 无弹窗撤销归档</div>
+      <div>• 左滑任务 / 点状态标：Todo → In Progress → Blocked</div>
+      <div>• 双击 TODO 栏头：展开极简无框录入行</div>
+    </div>
+  </aside>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* ======================================================================
+         1. 初始状态与极客工程数据集
+         ====================================================================== */
+      const state = {
+        archivedCompletedCount: 9, // 今日早些时候已归档完成的任务基数
+        nextIssueNum: 212,
+        focusedTaskId: 'LIN-204',
+        focusElapsedSec: 24 * 60 + 16,
+        focusTargetSec: 45 * 60,
+        timerRunning: true,
+        theme: 'dark',           // 'dark' | 'eink'
+        alertDemoMode: 0,        // 0: 正常, 1: Warning, 2: Critical
+        burnInProtection: false,
+        burnInStep: 0,
+
+        // 任务矩阵数据：status 取值 'todo' | 'progress' | 'blocked'
+        // priority 取值 'urgent' (#EF4444) | 'high' (#F59E0B) | 'normal' (透明)
+        tasks: [
+          {
+            id: 'LIN-204',
+            title: '重构网关 WebSocket 零拷贝帧解析器与重连状态机',
+            status: 'progress',
+            priority: 'high',
+            completingTimer: null
+          },
+          {
+            id: 'LIN-201',
+            title: '修复高分屏 Android 平板 Dp.Hairline 奇偶像素舍入白缝',
+            status: 'progress',
+            priority: 'urgent',
+            completingTimer: null
+          },
+          {
+            id: 'LIN-199',
+            title: '等待上游风控集群签发生产环境 mTLS 客户端证书',
+            status: 'blocked',
+            priority: 'high',
+            completingTimer: null
+          },
+          {
+            id: 'LIN-205',
+            title: '实现 MQTT 遥测通道离线环形缓冲区与自动重放队列',
+            status: 'progress',
+            priority: 'normal',
+            completingTimer: null
+          },
+          {
+            id: 'LIN-206',
+            title: '压测单节点 50k 并发 SSE 订阅下内存页占用曲线',
+            status: 'todo',
+            priority: 'urgent',
+            completingTimer: null
+          },
+          {
+            id: 'LIN-207',
+            title: '校准 OLED 夜间自动降亮阈值与前置环境光传感器滤波',
+            status: 'todo',
+            priority: 'high',
+            completingTimer: null
+          },
+          {
+            id: 'LIN-208',
+            title: '编写 Linear Webhook 双向状态同步幂等校验中间件',
+            status: 'todo',
+            priority: 'high',
+            completingTimer: null
+          },
+          {
+            id: 'LIN-209',
+            title: '精简 APK Release 包体积并启用 R8 全量资源混淆收缩',
+            status: 'todo',
+            priority: 'normal',
+            completingTimer: null
+          },
+          {
+            id: 'LIN-210',
+            title: '补充 Kiosk 屏幕固定模式开机自启广播接收器单元测试',
+            status: 'todo',
+            priority: 'normal',
+            completingTimer: null
+          },
+          {
+            id: 'LIN-211',
+            title: '归档 Q4 核心看板延迟监控指标与 P99 告警阈值文档',
+            status: 'todo',
+            priority: 'normal',
+            completingTimer: null
+          }
+        ],
+
+        // 今日关键日程轴（按分钟计便于动态游标映射）
+        schedule: [
+          { time: '09:00', minutes: 540, code: 'SYNC', title: '核心基础设施早间站会' },
+          { time: '10:30', minutes: 630, code: 'ARCH', title: '网关零拷贝协议评审' },
+          { time: '13:30', minutes: 810, code: 'PERF', title: '集群全链路压测窗口' },
+          { time: '16:00', minutes: 960, code: 'REL ', title: 'v2.4.0 灰度金丝雀发布' },
+          { time: '18:30', minutes: 1110, code: 'OPS ', title: '遥测节点巡检与日志归档' },
+          { time: '21:00', minutes: 1260, code: 'CRON', title: '夜间快照备份与冷热分层' }
+        ],
+
+        // 服务与构建状态灯牌 (2x2)
+        services: [
+          { name: 'API-GW', metric: '99.99% · 11ms', state: 'ok', label: 'HEALTHY' },
+          { name: 'PROD-DB', metric: 'PRIMARY · 42 TPS', state: 'ok', label: 'REPL SYNC' },
+          { name: 'CI-MAIN', metric: '#842 BUILDING', state: 'building', label: 'STEP 3/4' },
+          { name: 'MQTT-BUS', metric: '1,842 CLIENTS', state: 'ok', label: 'ONLINE' }
+        ],
+
+        // Sparkline 历史采样数组（固定 36 个采样点）
+        sparkData: [
+          36, 39, 38, 42, 45, 41, 39, 44, 48, 46, 43, 40,
+          38, 41, 45, 49, 52, 48, 44, 43, 47, 51, 49, 45,
+          42, 40, 44, 46, 43, 41, 45, 48, 44, 42, 43, 42.8
+        ],
+
+        // 实时事件流模拟池
+        eventTemplates: [
+          { tag: 'GIT', color: 'var(--accent-cyan)', msg: 'main ← feat/zero-gap-grid (9f2c1a)' },
+          { tag: 'CI ', color: 'var(--accent-emerald)', msg: 'pipeline #842 unit-test passed (18.4s)' },
+          { tag: 'WS ', color: 'var(--text-secondary)', msg: 'tablet-desk-01 heartbeat ack 13ms' },
+          { tag: 'LIN', color: 'var(--accent-amber)', msg: 'webhook issue.updated LIN-204 synced' },
+          { tag: 'K8S', color: 'var(--accent-emerald)', msg: 'pod api-gw-7d9f8b ready (0 restarts)' },
+          { tag: 'MQ ', color: 'var(--text-secondary)', msg: 'topic telemetry/cpu qos=1 published' },
+          { tag: 'SEC', color: 'var(--accent-cyan)', msg: 'mTLS session ticket rotated cleanly' }
+        ]
+      };
+
+      /* ======================================================================
+         2. DOM 引用缓存
+         ====================================================================== */
+      const el = {
+        matrixRoot: document.getElementById('matrix-root'),
+        tileClock: document.getElementById('tile-clock'),
+        clockHm: document.getElementById('clock-hm'),
+        clockSec: document.getElementById('clock-sec'),
+        clockDate: document.getElementById('clock-date'),
+        wsLatency: document.getElementById('ws-latency'),
+        fullscreenHint: document.getElementById('fullscreen-hint'),
+        shiftIndicator: document.getElementById('shift-indicator'),
+
+        focusId: document.getElementById('focus-id'),
+        focusTitle: document.getElementById('focus-title'),
+        focusTag: document.getElementById('focus-tag'),
+        focusPriorityLabel: document.getElementById('focus-priority-label'),
+        focusTimer: document.getElementById('focus-timer'),
+        timerToggleBtn: document.getElementById('timer-toggle-btn'),
+        timerStateDot: document.getElementById('timer-state-dot'),
+        timerStatusText: document.getElementById('timer-status-text'),
+        focusProgressBar: document.getElementById('focus-progress-bar'),
+
+        rateDone: document.getElementById('rate-done'),
+        rateTotal: document.getElementById('rate-total'),
+        ratePercent: document.getElementById('rate-percent'),
+        rateRemain: document.getElementById('rate-remain'),
+        rateBlocked: document.getElementById('rate-blocked'),
+        rateBar: document.getElementById('rate-bar'),
+
+        scheduleList: document.getElementById('schedule-list'),
+        currentTimeCursor: document.getElementById('current-time-cursor'),
+        cursorTimeBadge: document.getElementById('cursor-time-badge'),
+        nextEventEta: document.getElementById('next-event-eta'),
+
+        todoHeader: document.getElementById('todo-header'),
+        quickAddBtn: document.getElementById('quick-add-btn'),
+        quickInputWrap: document.getElementById('quick-input-wrap'),
+        quickTaskInput: document.getElementById('quick-task-input'),
+        todoList: document.getElementById('todo-list'),
+        progList: document.getElementById('prog-list'),
+        countTodo: document.getElementById('count-todo'),
+        countProg: document.getElementById('count-prog'),
+
+        serviceSubgrid: document.getElementById('service-subgrid'),
+        tileStatus: document.getElementById('tile-status'),
+        tileSpark: document.getElementById('tile-spark'),
+        sparkCpu: document.getElementById('spark-cpu'),
+        sparkRps: document.getElementById('spark-rps'),
+        sparkDelta: document.getElementById('spark-delta'),
+        sparkArea: document.getElementById('spark-area'),
+        sparkLine: document.getElementById('spark-line'),
+
+        tickerList: document.getElementById('ticker-list'),
+
+        configDrawer: document.getElementById('config-drawer'),
+        closeDrawerBtn: document.getElementById('close-drawer-btn'),
+        drawerTriggerBr: document.getElementById('drawer-trigger-br'),
+        secretTriggerTl: document.getElementById('secret-trigger-tl'),
+        optThemeBtn: document.getElementById('opt-theme-btn'),
+        optAlertBtn: document.getElementById('opt-alert-btn'),
+        optBurninBtn: document.getElementById('opt-burnin-btn'),
+        optFsBtn: document.getElementById('opt-fs-btn')
+      };
+
+      /* ======================================================================
+         3. 实时时钟、连接延迟与今日日程游标引擎
+         ====================================================================== */
+      const weekNames = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+
+      function getISOWeekNumber(d) {
+        const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+        const dayNum = date.getUTCDay() || 7;
+        date.setUTCDate(date.getUTCDate() + 4 - dayNum);
+        const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
+        return Math.ceil((((date - yearStart) / 86400000) + 1) / 7);
+      }
+
+      function pad2(n) {
+        return String(n).padStart(2, '0');
+      }
+
+      function updateClockAndSchedule() {
+        const now = new Date();
+        const hh = pad2(now.getHours());
+        const mm = pad2(now.getMinutes());
+        const ss = pad2(now.getSeconds());
+
+        el.clockHm.textContent = `${hh}:${mm}`;
+        el.clockSec.textContent = `:${ss}`;
+
+        const yyyy = now.getFullYear();
+        const mo = pad2(now.getMonth() + 1);
+        const dd = pad2(now.getDate());
+        const wk = weekNames[now.getDay()];
+        const isoW = pad2(getISOWeekNumber(now));
+        el.clockDate.textContent = `${yyyy}-${mo}-${dd} · ${wk} · W${isoW}`;
+
+        // 模拟真实感轻微波动的 WebSocket 延迟
+        if (now.getSeconds() % 3 === 0) {
+          const jitter = 11 + Math.floor(Math.random() * 8);
+          el.wsLatency.textContent = `WS ${jitter}ms`;
+        }
+
+        // 更新专注正向计时器
+        if (state.timerRunning) {
+          state.focusElapsedSec += 1;
+          renderFocusTimerOnly();
+        }
+
+        // 计算当前分钟在日程轴（08:30 = 510m 至 21:30 = 1290m）中的相对百分比位置
+        const currentMinutes = now.getHours() * 60 + now.getMinutes();
+        const startSpan = 510;  // 08:30
+        const endSpan = 1290;   // 21:30
+        let ratio = ((currentMinutes - startSpan) / (endSpan - startSpan)) * 100;
+        // 若在深夜或清晨工作时段外，保持在合理可视边界内展示动态时间标
+        ratio = Math.max(6, Math.min(94, ratio));
+        el.currentTimeCursor.style.top = `${ratio.toFixed(1)}%`;
+        el.cursorTimeBadge.textContent = `${hh}:${mm}`;
+
+        renderScheduleItems(currentMinutes);
+      }
+
+      function renderScheduleItems(currentMinutes) {
+        let nextDiff = null;
+        const html = state.schedule.map((item) => {
+          const isPast = currentMinutes >= item.minutes + 30;
+          const isCurrent = currentMinutes >= item.minutes - 15 && currentMinutes < item.minutes + 30;
+          if (!isPast && nextDiff === null && item.minutes > currentMinutes) {
+            nextDiff = item.minutes - currentMinutes;
+          }
+
+          const rowOpacity = isPast ? 'opacity-35' : 'opacity-100';
+          const accentDot = isCurrent
+            ? `background-color: var(--accent-cyan);`
+            : isPast
+              ? `background-color: var(--text-muted);`
+              : `background-color: var(--text-secondary);`;
+
+          return `
+            <div class="flex items-center gap-2.5 py-1.5 ${rowOpacity} transition-opacity">
+              <span class="w-1.5 h-1.5 shrink-0" style="${accentDot}"></span>
+              <span class="mono-num text-xs font-semibold shrink-0" style="color: ${isCurrent ? 'var(--accent-cyan)' : 'var(--text-primary)'};">${item.time}</span>
+              <span class="mono-num text-[10px] px-1 border shrink-0" style="border-color: var(--grid-line); color: var(--text-muted);">${item.code}</span>
+              <span class="text-xs truncate" style="color: ${isPast ? 'var(--text-secondary)' : 'var(--text-primary)'};">${item.title}</span>
+            </div>
+          `;
+        }).join('');
+
+        el.scheduleList.innerHTML = html;
+
+        if (nextDiff !== null) {
+          const h = Math.floor(nextDiff / 60);
+          const m = nextDiff % 60;
+          el.nextEventEta.textContent = h > 0 ? `NEXT IN ${h}H ${m}M` : `NEXT IN ${m}M`;
+        } else {
+          el.nextEventEta.textContent = 'ALL CLEAR TODAY';
+        }
+      }
+
+      /* ======================================================================
+         4. 当前聚焦任务与正向专注计时器
+         ====================================================================== */
+      function renderFocusTimerOnly() {
+        const mins = pad2(Math.floor(state.focusElapsedSec / 60));
+        const secs = pad2(state.focusElapsedSec % 60);
+        el.focusTimer.textContent = `${mins}:${secs}`;
+        const pct = Math.min(100, (state.focusElapsedSec / state.focusTargetSec) * 100);
+        el.focusProgressBar.style.width = `${pct.toFixed(1)}%`;
+      }
+
+      function renderFocusTile() {
+        const task = state.tasks.find((t) => t.id === state.focusedTaskId) || state.tasks[0];
+        if (!task) {
+          el.focusId.textContent = 'IDLE';
+          el.focusTitle.textContent = '当前所有队列已清空 — 双击待办栏头新建任务';
+          el.focusTag.textContent = 'STANDBY';
+          el.focusPriorityLabel.textContent = 'PRIORITY: NONE';
+          return;
+        }
+        state.focusedTaskId = task.id;
+        el.focusId.textContent = task.id;
+        el.focusTitle.textContent = task.title;
+
+        const statusMap = {
+          todo: 'TODO QUEUE',
+          progress: 'IN PROGRESS',
+          blocked: 'BLOCKED'
+        };
+        el.focusTag.textContent = statusMap[task.status] || 'ACTIVE';
+        el.focusTag.style.color = task.status === 'blocked' ? 'var(--accent-blocked)' : 'var(--text-secondary)';
+
+        const prioMap = {
+          urgent: 'PRIORITY: URGENT (P0)',
+          high: 'PRIORITY: HIGH (P1)',
+          normal: 'PRIORITY: NORMAL (P2)'
+        };
+        el.focusPriorityLabel.textContent = prioMap[task.priority] || 'PRIORITY: NORMAL';
+        renderFocusTimerOnly();
+      }
+
+      el.timerToggleBtn.addEventListener('click', () => {
+        state.timerRunning = !state.timerRunning;
+        if (state.timerRunning) {
+          el.timerStateDot.style.backgroundColor = 'var(--accent-cyan)';
+          el.timerStateDot.classList.add('dot-breathe');
+          el.timerStatusText.textContent = 'FOCUSING · 点击暂停';
+        } else {
+          el.timerStateDot.style.backgroundColor = 'var(--accent-amber)';
+          el.timerStateDot.classList.remove('dot-breathe');
+          el.timerStatusText.textContent = 'PAUSED · 点击继续';
+        }
+      });
+
+      /* ======================================================================
+         5. 任务矩阵渲染、零弹窗状态流转、3秒撤销归档与触控手势
+         ====================================================================== */
+      function getPriorityBarColor(task) {
+        if (task.status === 'blocked') return 'var(--accent-blocked)';
+        if (task.priority === 'urgent') return 'var(--accent-red)';
+        if (task.priority === 'high') return 'var(--accent-amber)';
+        return 'transparent';
+      }
+
+      function getStatusBadgeInfo(status) {
+        if (status === 'todo') return { text: 'TODO', color: 'var(--text-muted)' };
+        if (status === 'progress') return { text: 'PROG', color: 'var(--accent-cyan)' };
+        return { text: 'BLKD', color: 'var(--accent-blocked)' };
+      }
+
+      function renderTaskLists() {
+        const todoTasks = state.tasks.filter((t) => t.status === 'todo');
+        const progTasks = state.tasks.filter((t) => t.status === 'progress' || t.status === 'blocked');
+
+        el.countTodo.textContent = String(todoTasks.length);
+        el.countProg.textContent = String(progTasks.length);
+
+        el.todoList.innerHTML = todoTasks.map(buildTaskRowHTML).join('');
+        el.progList.innerHTML = progTasks.map(buildTaskRowHTML).join('');
+
+        bindTaskRowInteractions(el.todoList);
+        bindTaskRowInteractions(el.progList);
+
+        updateCompletionRateTile();
+        renderFocusTile();
+      }
+
+      function buildTaskRowHTML(task) {
+        const barColor = getPriorityBarColor(task);
+        const badge = getStatusBadgeInfo(task.status);
+        const isFocused = task.id === state.focusedTaskId;
+        const isCompleting = Boolean(task.completingTimer);
+
+        return `
+          <div
+            class="task-row flex items-center gap-2.5 pl-3 pr-2.5 py-2.5 cursor-pointer select-none ${isFocused ? 'is-focused' : ''} ${isCompleting ? 'is-completing' : ''}"
+            data-id="${task.id}"
+          >
+            <!-- 最左侧贴边 2px 垂直优先级/阻塞色条 -->
+            <span class="absolute left-0 top-0 bottom-0 w-[2px]" style="background-color: ${barColor};"></span>
+
+            <!-- 等宽工程编号（严格垂直对齐） -->
+            <span class="task-id mono-num text-[11px] font-semibold w-[58px] shrink-0" style="color: ${isFocused ? 'var(--accent-cyan)' : 'var(--text-secondary)'};">
+              ${escapeHTML(task.id)}
+            </span>
+
+            <!-- 任务标题主体 -->
+            <span class="task-title text-xs leading-snug flex-1 min-w-0 truncate" style="color: var(--text-primary);">
+              ${escapeHTML(task.title)}
+            </span>
+
+            <!-- 右侧操作区：正在完成时显示 3s 撤销微提示，平时显示状态流转小标 + 勾选热区 -->
+            ${
+              isCompleting
+                ? `<button type="button" data-action="undo" class="mono-num text-[10px] px-1.5 py-0.5 shrink-0 border" style="border-color: var(--accent-amber); color: var(--accent-amber);">
+                     撤销 (3s)
+                   </button>`
+                : `<div class="flex items-center gap-1.5 shrink-0">
+                     <button
+                       type="button"
+                       data-action="cycle"
+                       class="mono-num text-[10px] px-1 py-0.5 border transition-colors hover:opacity-80"
+                       style="border-color: var(--grid-line); color: ${badge.color};"
+                       title="点击或向左轻扫切换状态 (Todo → In Progress → Blocked)"
+                     >${badge.text}</button>
+                     <button
+                       type="button"
+                       data-action="complete"
+                       class="mono-num text-[11px] w-6 h-6 flex items-center justify-center border transition-colors hover:opacity-80"
+                       style="border-color: var(--grid-line); color: var(--text-muted);"
+                       title="点击或向右轻扫完成任务"
+                     >✓</button>
+                   </div>`
+            }
+          </div>
+        `;
+      }
+
+      // 绑定单击聚焦、按钮点击与平板触屏左右轻扫手势
+      function bindTaskRowInteractions(container) {
+        const rows = container.querySelectorAll('.task-row');
+        rows.forEach((row) => {
+          const id = row.getAttribute('data-id');
+          let startX = 0;
+          let startY = 0;
+          let currentDeltaX = 0;
+          let swiping = false;
+
+          // 触屏开始
+          row.addEventListener('touchstart', (e) => {
+            if (e.touches.length !== 1) return;
+            startX = e.touches[0].clientX;
+            startY = e.touches[0].clientY;
+            currentDeltaX = 0;
+            swiping = true;
+          }, { passive: true });
+
+          // 触屏移动（水平位移大于垂直位移时提供平滑跟手反馈）
+          row.addEventListener('touchmove', (e) => {
+            if (!swiping || e.touches.length !== 1) return;
+            const dx = e.touches[0].clientX - startX;
+            const dy = e.touches[0].clientY - startY;
+            if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+              currentDeltaX = Math.max(-72, Math.min(72, dx));
+              row.style.transform = `translateX(${currentDeltaX}px)`;
+            }
+          }, { passive: true });
+
+          // 触屏抬起判定左右轻扫阈值
+          row.addEventListener('touchend', () => {
+            if (!swiping) return;
+            swiping = false;
+            row.style.transform = '';
+            if (currentDeltaX >= 48) {
+              // 向右轻扫 -> 完成/撤销
+              triggerCompleteTask(id);
+            } else if (currentDeltaX <= -48) {
+              // 向左轻扫 -> 循环流转状态
+              cycleTaskStatus(id);
+            }
+            currentDeltaX = 0;
+          });
+
+          // 鼠标与触屏点击分发
+          row.addEventListener('click', (e) => {
+            const actionBtn = e.target.closest('[data-action]');
+            if (actionBtn) {
+              e.stopPropagation();
+              const action = actionBtn.getAttribute('data-action');
+              if (action === 'complete') triggerCompleteTask(id);
+              else if (action === 'undo') undoCompleteTask(id);
+              else if (action === 'cycle') cycleTaskStatus(id);
+              return;
+            }
+
+            // 若当前处于 3s 待归档状态，点击整行直接撤销
+            const taskObj = state.tasks.find((t) => t.id === id);
+            if (taskObj && taskObj.completingTimer) {
+              undoCompleteTask(id);
+              return;
+            }
+
+            // 单击任务行主体 -> 切换为顶部【当前聚焦任务】
+            if (state.focusedTaskId !== id) {
+              state.focusedTaskId = id;
+              state.focusElapsedSec = 0;
+              state.timerRunning = true;
+              el.timerStateDot.style.backgroundColor = 'var(--accent-cyan)';
+              el.timerStateDot.classList.add('dot-breathe');
+              el.timerStatusText.textContent = 'FOCUSING · 点击暂停';
+              pushStreamEvent('FOC', 'var(--accent-cyan)', `focus switched → ${id}`);
+              renderTaskLists();
+            }
+          });
+        });
+      }
+
+      // 触发完成任务（1px 删除线 + 30% 透明度 + 3秒后正式归档）
+      function triggerCompleteTask(id) {
+        const task = state.tasks.find((t) => t.id === id);
+        if (!task) return;
+        if (task.completingTimer) {
+          undoCompleteTask(id);
+          return;
+        }
+
+        task.completingTimer = setTimeout(() => {
+          const idx = state.tasks.findIndex((t) => t.id === id);
+          if (idx !== -1) {
+            state.tasks.splice(idx, 1);
+            state.archivedCompletedCount += 1;
+            pushStreamEvent('DONE', 'var(--accent-emerald)', `${id} archived · velocity updated`);
+            if (state.focusedTaskId === id) {
+              const nextCandidate = state.tasks.find((t) => t.status === 'progress') || state.tasks[0];
+              state.focusedTaskId = nextCandidate ? nextCandidate.id : '';
+              state.focusElapsedSec = 0;
+            }
+            renderTaskLists();
+          }
+        }, 3000);
+
+        renderTaskLists();
+      }
+
+      function undoCompleteTask(id) {
+        const task = state.tasks.find((t) => t.id === id);
+        if (!task || !task.completingTimer) return;
+        clearTimeout(task.completingTimer);
+        task.completingTimer = null;
+        pushStreamEvent('UNDO', 'var(--accent-amber)', `${id} completion reverted`);
+        renderTaskLists();
+      }
+
+      // 状态流转：Todo -> In Progress -> Blocked -> Todo
+      function cycleTaskStatus(id) {
+        const task = state.tasks.find((t) => t.id === id);
+        if (!task || task.completingTimer) return;
+
+        const order = ['todo', 'progress', 'blocked'];
+        const nextStatus = order[(order.indexOf(task.status) + 1) % order.length];
+        task.status = nextStatus;
+
+        const labelMap = { todo: 'TODO', progress: 'IN_PROGRESS', blocked: 'BLOCKED' };
+        const colorMap = {
+          todo: 'var(--text-secondary)',
+          progress: 'var(--accent-cyan)',
+          blocked: 'var(--accent-blocked)'
+        };
+        pushStreamEvent('FLOW', colorMap[nextStatus], `${id} → ${labelMap[nextStatus]}`);
+        renderTaskLists();
+      }
+
+      // 联动刷新右上角【今日完成率】
+      function updateCompletionRateTile() {
+        const activeCount = state.tasks.length;
+        const doneCount = state.archivedCompletedCount;
+        const totalCount = doneCount + activeCount;
+        const blockedCount = state.tasks.filter((t) => t.status === 'blocked').length;
+        const pct = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 100;
+
+        el.rateDone.textContent = pad2(doneCount);
+        el.rateTotal.textContent = pad2(totalCount);
+        el.rateRemain.textContent = String(activeCount);
+        el.rateBlocked.textContent = String(blockedCount);
+        el.ratePercent.textContent = `${pct}%`;
+        el.rateBar.style.width = `${pct}%`;
+      }
+
+      /* ======================================================================
+         6. 双击【待办队列】顶部标题栏展开极简无外框录入
+         ====================================================================== */
+      function openQuickInput() {
+        el.quickInputWrap.classList.remove('hidden');
+        el.quickTaskInput.value = '';
+        el.quickTaskInput.focus();
+      }
+
+      function closeQuickInput() {
+        el.quickInputWrap.classList.add('hidden');
+        el.quickTaskInput.value = '';
+      }
+
+      el.todoHeader.addEventListener('dblclick', openQuickInput);
+      el.quickAddBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openQuickInput();
+      });
+
+      el.quickTaskInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          let raw = el.quickTaskInput.value.trim();
+          if (!raw) {
+            closeQuickInput();
+            return;
+          }
+
+          // 支持快捷前缀：!紧急 或 ^高优
+          let priority = 'normal';
+          if (raw.startsWith('!') || raw.startsWith('！')) {
+            priority = 'urgent';
+            raw = raw.slice(1).trim();
+          } else if (raw.startsWith('^')) {
+            priority = 'high';
+            raw = raw.slice(1).trim();
+          }
+
+          if (raw) {
+            const newId = `LIN-${state.nextIssueNum++}`;
+            state.tasks.unshift({
+              id: newId,
+              title: raw,
+              status: 'todo',
+              priority,
+              completingTimer: null
+            });
+            pushStreamEvent('NEW ', 'var(--accent-cyan)', `created ${newId} in TODO queue`);
+            renderTaskLists();
+          }
+          closeQuickInput();
+        } else if (e.key === 'Escape') {
+          closeQuickInput();
+        }
+      });
+
+      el.quickTaskInput.addEventListener('blur', () => {
+        setTimeout(() => {
+          if (document.activeElement !== el.quickTaskInput) {
+            closeQuickInput();
+          }
+        }, 150);
+      });
+
+      /* ======================================================================
+         7. 服务与构建状态灯牌 (2×2 内部细线子网格 + 周期性构建状态模拟)
+         ====================================================================== */
+      function renderServicesTile() {
+        el.serviceSubgrid.innerHTML = state.services.map((svc) => {
+          const isBuilding = svc.state === 'building';
+          const dotColor = isBuilding ? 'var(--accent-amber)' : 'var(--accent-emerald)';
+          const subBg = isBuilding
+            ? 'background-color: rgba(245, 158, 11, 0.06);'
+            : 'background-color: var(--tile-bg);';
+
+          return `
+            <div class="p-2.5 flex flex-col justify-between" style="${subBg}">
+              <div class="flex items-center justify-between mono-num">
+                <span class="text-xs font-semibold" style="color: var(--text-primary);">${svc.name}</span>
+                <span class="w-2 h-2 ${isBuilding ? 'dot-breathe' : ''}" style="background-color: ${dotColor};"></span>
+              </div>
+              <div class="mono-num">
+                <div class="text-[10px] truncate" style="color: ${isBuilding ? 'var(--accent-amber)' : 'var(--text-secondary)'};">${svc.metric}</div>
+                <div class="text-[9px] mt-0.5" style="color: var(--text-muted);">${svc.label}</div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      // 模拟 CI-MAIN 构建状态周期性切换
+      let ciBuildTick = 0;
+      setInterval(() => {
+        ciBuildTick = (ciBuildTick + 1) % 4;
+        const ci = state.services[2];
+        if (ciBuildTick < 2) {
+          ci.state = 'building';
+          ci.metric = `#843 BUILDING`;
+          ci.label = ciBuildTick === 0 ? 'STEP 2/4 · COMPILE' : 'STEP 4/4 · IMAGE';
+        } else {
+          ci.state = 'ok';
+          ci.metric = `#843 PASSED`;
+          ci.label = 'DEPLOYED · 19s';
+        }
+        renderServicesTile();
+      }, 4800);
+
+      /* ======================================================================
+         8. 实时负载趋势微图 Sparkline (每 1.2 秒推入新采样点 + 克制脉冲反馈)
+         ====================================================================== */
+      function renderSparkline() {
+        const pts = state.sparkData;
+        const len = pts.length;
+        const width = 300;
+        const height = 100;
+
+        const coords = pts.map((val, idx) => {
+          const x = (idx / (len - 1)) * width;
+          // 映射 15% ~ 90% 负载至 SVG 高度，留出顶部呼吸空间
+          const clamped = Math.max(10, Math.min(95, val));
+          const y = height - ((clamped - 10) / 85) * (height - 10);
+          return `${x.toFixed(1)},${y.toFixed(1)}`;
+        });
+
+        el.sparkLine.setAttribute('points', coords.join(' '));
+        el.sparkArea.setAttribute('points', `0,${height} ${coords.join(' ')} ${width},${height}`);
+      }
+
+      setInterval(() => {
+        const prev = state.sparkData[state.sparkData.length - 1];
+        const drift = (Math.random() - 0.48) * 9.5;
+        let next = Math.max(22, Math.min(86, prev + drift));
+        // 若处于告警演示 Critical 态，拉高负载曲线表现
+        if (state.alertDemoMode === 2) {
+          next = Math.max(78, Math.min(94, prev + (Math.random() - 0.35) * 8));
+        }
+
+        state.sparkData.shift();
+        state.sparkData.push(next);
+
+        const delta = next - prev;
+        el.sparkCpu.textContent = `${next.toFixed(1)}%`;
+        el.sparkDelta.textContent = `${delta >= 0 ? '+' : ''}${delta.toFixed(1)}%`;
+        el.sparkDelta.style.color = delta > 2.5 ? 'var(--accent-amber)' : 'var(--accent-emerald)';
+
+        const rps = (9.5 + (next / 100) * 8.2).toFixed(1);
+        el.sparkRps.textContent = `${rps}k req/s`;
+
+        renderSparkline();
+
+        // 触发克制的微弱底色脉冲反馈
+        el.tileSpark.classList.remove('pulse-flash');
+        void el.tileSpark.offsetWidth;
+        el.tileSpark.classList.add('pulse-flash');
+      }, 1200);
+
+      /* ======================================================================
+         9. 实时事件流 Ticker (无滚动条底部无缝推入)
+         ====================================================================== */
+      function pushStreamEvent(tag, color, message) {
+        const now = new Date();
+        const ts = `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`;
+
+        const item = document.createElement('div');
+        item.className = 'ticker-item-enter flex items-center gap-2 leading-tight truncate';
+        item.innerHTML = `
+          <span class="shrink-0" style="color: var(--text-muted);">${ts}</span>
+          <span class="shrink-0 font-semibold" style="color: ${color};">[${escapeHTML(tag)}]</span>
+          <span class="truncate" style="color: var(--text-secondary);">${escapeHTML(message)}</span>
+        `;
+
+        el.tickerList.appendChild(item);
+
+        // 保持最多 7 条，防止 DOM 堆积
+        while (el.tickerList.children.length > 7) {
+          el.tickerList.removeChild(el.tickerList.firstElementChild);
+        }
+      }
+
+      // 初始填充 5 条基准日志
+      [
+        { tag: 'BOOT', color: 'var(--accent-emerald)', msg: 'zero-gap 12x8 grid engine initialized' },
+        { tag: 'WS  ', color: 'var(--accent-cyan)', msg: 'connected to wss://bus.internal/v2' },
+        { tag: 'SYNC', color: 'var(--text-secondary)', msg: 'loaded 10 active issues from workspace' },
+        { tag: 'CI  ', color: 'var(--accent-emerald)', msg: 'artifact apk-arm64-v8a signed (14.2MB)' },
+        { tag: 'FOC ', color: 'var(--accent-cyan)', msg: 'active timer bound to LIN-204' }
+      ].forEach((ev) => pushStreamEvent(ev.tag, ev.color, ev.msg));
+
+      // 每 3.4 秒自动推入模拟总线事件
+      let tplIndex = 0;
+      setInterval(() => {
+        const tpl = state.eventTemplates[tplIndex % state.eventTemplates.length];
+        tplIndex += 1;
+        pushStreamEvent(tpl.tag, tpl.color, tpl.msg);
+      }, 3400);
+
+      /* ======================================================================
+         10. 全屏沉浸模式切换与隐式配置抽屉交互
+         ====================================================================== */
+      function toggleFullScreen() {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen?.().catch(() => {});
+        } else {
+          document.exitFullscreen?.().catch(() => {});
+        }
+      }
+
+      document.addEventListener('fullscreenchange', () => {
+        el.fullscreenHint.textContent = document.fullscreenElement ? '全屏常驻中 (双击退出)' : '双击全屏';
+      });
+
+      el.tileClock.addEventListener('dblclick', toggleFullScreen);
+      el.optFsBtn.addEventListener('click', toggleFullScreen);
+
+      // 打开/关闭配置抽屉
+      function toggleDrawer(forceOpen) {
+        const isClosed = el.configDrawer.classList.contains('translate-x-full');
+        const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : isClosed;
+        el.configDrawer.classList.toggle('translate-x-full', !shouldOpen);
+      }
+
+      el.closeDrawerBtn.addEventListener('click', () => toggleDrawer(false));
+
+      // 方式 A：点击右下角 SYS [?] 按钮直接呼出
+      el.drawerTriggerBr.addEventListener('click', () => toggleDrawer());
+
+      // 方式 B：左上角 NODE-01 隐式连击 5 次呼出（还原工业终端防误触手势）
+      let secretTapCount = 0;
+      let secretTapTimer = null;
+      el.secretTriggerTl.addEventListener('click', (e) => {
+        e.stopPropagation();
+        secretTapCount += 1;
+        clearTimeout(secretTapTimer);
+        if (secretTapCount >= 5) {
+          secretTapCount = 0;
+          toggleDrawer(true);
+        } else {
+          secretTapTimer = setTimeout(() => { secretTapCount = 0; }, 1200);
+        }
+      });
+
+      // 方式 C：平板三指同时轻触屏幕呼出抽屉
+      window.addEventListener('touchstart', (e) => {
+        if (e.touches && e.touches.length === 3) {
+          toggleDrawer();
+        }
+      }, { passive: true });
+
+      // 方式 D：键盘 `?` 键呼出、`Esc` 键收起
+      window.addEventListener('keydown', (e) => {
+        if (document.activeElement === el.quickTaskInput) return;
+        if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+          e.preventDefault();
+          toggleDrawer();
+        } else if (e.key === 'Escape') {
+          toggleDrawer(false);
+        }
+      });
+
+      // 配置项 1：深邃黑 / 墨水屏浅色主题切换
+      el.optThemeBtn.addEventListener('click', () => {
+        state.theme = state.theme === 'dark' ? 'eink' : 'dark';
+        document.body.classList.toggle('theme-eink', state.theme === 'eink');
+        el.optThemeBtn.textContent = state.theme === 'eink' ? '墨水屏浅色 #FAFAFA' : '深邃黑 #09090B';
+        el.configDrawer.style.backgroundColor = state.theme === 'eink'
+          ? 'rgba(250, 250, 250, 0.95)'
+          : 'rgba(9, 9, 11, 0.94)';
+        pushStreamEvent('CFG ', 'var(--accent-cyan)', `theme switched to ${state.theme.toUpperCase()}`);
+      });
+
+      // 配置项 2：告警边框态循环演示 (正常 -> Warning 琥珀细线 -> Critical 绯红细线)
+      el.optAlertBtn.addEventListener('click', () => {
+        state.alertDemoMode = (state.alertDemoMode + 1) % 3;
+        el.tileStatus.classList.remove('alert-warning', 'alert-critical');
+        el.tileSpark.classList.remove('alert-warning', 'alert-critical');
+
+        if (state.alertDemoMode === 0) {
+          el.optAlertBtn.textContent = 'OFF (正常)';
+          el.optAlertBtn.style.color = 'var(--text-secondary)';
+          el.optAlertBtn.style.borderColor = 'var(--grid-line)';
+          pushStreamEvent('ALRT', 'var(--accent-emerald)', 'all tile hairline borders nominal');
+        } else if (state.alertDemoMode === 1) {
+          el.tileStatus.classList.add('alert-warning');
+          el.optAlertBtn.textContent = 'WARN (琥珀 1px)';
+          el.optAlertBtn.style.color = 'var(--accent-amber)';
+          el.optAlertBtn.style.borderColor = 'var(--accent-amber)';
+          pushStreamEvent('WARN', 'var(--accent-amber)', 'CI-MAIN build latency threshold warning');
+        } else {
+          el.tileStatus.classList.add('alert-warning');
+          el.tileSpark.classList.add('alert-critical');
+          el.optAlertBtn.textContent = 'CRIT (绯红 1px)';
+          el.optAlertBtn.style.color = 'var(--accent-red)';
+          el.optAlertBtn.style.borderColor = 'var(--accent-red)';
+          pushStreamEvent('CRIT', 'var(--accent-red)', 'cluster CPU load > 80% hairline alert');
+        }
+      });
+
+      // 配置项 3：OLED 1px 像素微偏移保护开关
+      el.optBurninBtn.addEventListener('click', () => {
+        state.burnInProtection = !state.burnInProtection;
+        if (state.burnInProtection) {
+          el.optBurninBtn.textContent = '运行中 (±1px)';
+          el.optBurninBtn.style.color = 'var(--accent-emerald)';
+          el.optBurninBtn.style.borderColor = 'var(--accent-emerald)';
+          el.shiftIndicator.textContent = 'PIXEL-SHIFT: ON';
+          applyPixelShiftCycle();
+        } else {
+          el.optBurninBtn.textContent = '已关闭';
+          el.optBurninBtn.style.color = 'var(--text-secondary)';
+          el.optBurninBtn.style.borderColor = 'var(--grid-line)';
+          el.shiftIndicator.textContent = 'PIXEL-SHIFT: OFF';
+          document.querySelectorAll('.tile > *').forEach((node) => {
+            node.style.transform = '';
+          });
+        }
+      });
+
+      function applyPixelShiftCycle() {
+        if (!state.burnInProtection) return;
+        const offsets = [
+          'translate(1px, 0px)',
+          'translate(1px, 1px)',
+          'translate(0px, 1px)',
+          'translate(-1px, 0px)',
+          'translate(0px, 0px)'
+        ];
+        const shift = offsets[state.burnInStep % offsets.length];
+        state.burnInStep += 1;
+        document.querySelectorAll('#tile-clock > div, #tile-focus > div:not(.absolute), #tile-rate > div').forEach((node) => {
+          node.style.transition = 'transform 0.8s ease';
+          node.style.transform = shift;
+        });
+      }
+
+      setInterval(() => {
+        if (state.burnInProtection) applyPixelShiftCycle();
+      }, 8000);
+
+      /* ======================================================================
+         11. 安全转义工具与初始化启动
+         ====================================================================== */
+      function escapeHTML(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function init() {
+        updateClockAndSchedule();
+        setInterval(updateClockAndSchedule, 1000);
+        renderTaskLists();
+        renderServicesTile();
+        renderSparkline();
+      }
+
+      window.addEventListener('DOMContentLoaded', init);
+    })();
+  </script>
+</body>
+</html>

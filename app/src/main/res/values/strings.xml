@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">Matrix Desk</string>
+    <string name="manager_title">WIDGET &amp; FEATURE MANAGER // 瓦片与功能管理页</string>
+    <string name="manager_subtitle">替换任意槽位瓦片 · 开关自定义软件功能 · 导入/热更新场景配置</string>
+    <string name="standby_banner">STANDBY // 等待数据源接入</string>
+    <string name="sys_trigger_label">SYS [?]</string>
+    <string name="close_esc_label">关闭 [ESC]</string>
+    <string name="tab_widgets">1. 瓦片管理</string>
+    <string name="tab_features">2. 软件功能</string>
+    <string name="tab_scenes">3. 场景配置</string>
+    <string name="expand_badge">EXPANDED VIEW</string>
+    <string name="swap_tile_action">替换此槽位瓦片</string>
+    <string name="copy_action">复制</string>
+    <string name="copied_feedback">已复制</string>
+    <string name="cd_close_panel">关闭面板</string>
+    <string name="cd_toggle_fullscreen_manager">切换全屏管理视图</string>
+    <string name="cd_open_manager">打开瓦片与功能管理页</string>
+    <string name="cd_refresh_telemetry">刷新设备实时信息</string>
+    <string name="cd_add_slot">新增网格槽位</string>
+    <string name="cd_delete_slot">删除当前槽位</string>
+    <string name="media_listener_service_label">Matrix Desk 本机播放媒体会话监听</string>
+</resources>
